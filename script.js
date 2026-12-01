@@ -35,10 +35,42 @@ async function loadData() {
     try { if (contentRes.ok) content = await contentRes.json(); } catch (_) { content = {}; }
     applyTextOverrides(content.texts);
 
-    // Products
+    // Products: API is the primary source (Supabase when configured, else
+    // products.json on the server). Never override a successful API response
+    // (including an empty one) with the local catalog.
+    let products = null;
+    let productSource = 'none';
+    let apiResponded = false;
     if (productsRes.ok) {
-      const raw = await productsRes.json();
-      const products = Array.isArray(raw) ? raw : (raw.products || []);
+      try {
+        const raw = await productsRes.json();
+        apiResponded = true;
+        if (Array.isArray(raw)) {
+          products = raw;
+          productSource = 'api';
+        } else if (raw && Array.isArray(raw.products)) {
+          products = raw.products;
+          productSource = raw.source || 'api';
+        }
+        console.info('Products loaded from API:', { source: productSource, count: (products || []).length });
+      } catch (e) {
+        console.warn('Products API parse error:', e && e.message);
+      }
+    }
+
+    if (!apiResponded) {
+      // API unavailable: try the static products.json, then the built-in catalog.
+      try {
+        const staticRes = await fetch('./products.json');
+        if (staticRes.ok) {
+          const staticData = await staticRes.json();
+          products = Array.isArray(staticData) ? staticData : (staticData.products || []);
+          productSource = 'static';
+        }
+      } catch (_) { products = null; }
+    }
+
+    if (Array.isArray(products)) {
       CATALOG = {};
       products.forEach(p => {
         const enName = p.en?.name || p.name || '';
@@ -63,6 +95,10 @@ async function loadData() {
 
       // Populate marquee from real products (used if settings.marquee not set)
       window._productsForMarquee = products;
+      window._productSource = productSource;
+    } else {
+      useFallbackCatalog();
+      window._productSource = 'fallback-catalog';
     }
 
     // Settings: _data/settings.json first, admin settings from the database on top
@@ -140,6 +176,10 @@ function applySiteSettings(s) {
 function renderProducts(products) {
   const grid = document.getElementById('productGrid');
   if (!grid) return;
+  if (!products || !products.length) {
+    grid.innerHTML = '<p class="cart-empty" style="grid-column:1/-1">No products available.</p>';
+    return;
+  }
 
   const bagStyles = ['bag-1', 'bag-2', 'bag-3'];
   let bagIdx = 0;

@@ -1,6 +1,23 @@
 const Stripe = require('stripe');
 const { createClient } = require('@supabase/supabase-js');
 const { rateLimit } = require('../lib/rate-limit');
+const fs = require('fs');
+const path = require('path');
+
+function loadStaticProducts() {
+  const productsPath = path.join(__dirname, '..', 'products.json');
+  const raw = JSON.parse(fs.readFileSync(productsPath, 'utf8'));
+  return raw.map(p => ({
+    id: p.id,
+    name: (p.en && p.en.name) ? p.en.name : (p.name || ''),
+    description: (p.en && p.en.notes) ? p.en.notes : (p.description || ''),
+    price: p.price || 0,
+    price_500: p.price_500 || (p.price * 2) || 0,
+    price_1000: p.price_1000 || (p.price * 4) || 0,
+    image_url: p.image || '',
+    category: p.category || 'filter',
+  }));
+}
 
 module.exports = async (req, res) => {
   const siteOrigin = process.env.SITE_URL || 'https://420beans.vercel.app';
@@ -19,11 +36,10 @@ module.exports = async (req, res) => {
   }
 
   try {
+    if (!process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.includes('REPLACE')) {
+      return res.status(500).json({ error: 'Страницата за плащане не е конфигурирана. Опитайте по-късно.' });
+    }
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
-    const supabase = createClient(
-      process.env.SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_KEY
-    );
     const { items, email } = req.body;
     if (!items || !Array.isArray(items) || items.length === 0) {
       return res.status(400).json({ error: 'No items provided' });
@@ -34,11 +50,21 @@ module.exports = async (req, res) => {
         ? email.trim()
         : undefined;
     const productIds = items.map(i => i.id);
-    const { data: products, error } = await supabase
-      .from('products')
-      .select('id, name, description, price, price_500, price_1000, image_url')
-      .in('id', productIds);
-    if (error) throw error;
+    let products;
+    if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY) {
+      const supabase = createClient(
+        process.env.SUPABASE_URL,
+        process.env.SUPABASE_SERVICE_KEY
+      );
+      const { data, error } = await supabase
+        .from('products')
+        .select('id, name, description, price, price_500, price_1000, image_url')
+        .in('id', productIds);
+      if (error) throw error;
+      products = data;
+    } else {
+      products = loadStaticProducts().filter(p => productIds.includes(p.id));
+    }
     if (!products?.length) {
       return res.status(400).json({ error: 'Products not found' });
     }

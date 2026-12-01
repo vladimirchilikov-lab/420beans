@@ -1,14 +1,66 @@
 const { createClient } = require('@supabase/supabase-js');
 const { toLatin } = require('../lib/translit');
+const fs = require('fs');
+const path = require('path');
+
+function loadStaticProducts() {
+  const productsPath = path.join(__dirname, '..', 'products.json');
+  const raw = JSON.parse(fs.readFileSync(productsPath, 'utf8'));
+  // products.json is authored in euros (admin-facing); the rest of the system
+  // (frontend display, Stripe) works in cents, so normalise here.
+  return raw.map(p => ({
+    id: p.id,
+    category: p.category || 'filter',
+    badge: p.badge || '',
+    image: p.image || '',
+    price: Math.round((p.price || 0) * 100),
+    price_500: Math.round(((p.price_500 != null ? p.price_500 : (p.price || 0) * 2)) * 100),
+    price_1000: Math.round(((p.price_1000 != null ? p.price_1000 : (p.price || 0) * 4)) * 100),
+    roast: p.roast === null || p.roast === undefined ? 50 : p.roast,
+    stripeLink: p.stripeLink || '',
+    en: {
+      name: (p.en && p.en.name) ? p.en.name : (p.name || ''),
+      region: (p.en && p.en.region) ? p.en.region : (p.category || ''),
+      notes: (p.en && p.en.notes) ? p.en.notes : (p.description || ''),
+      process: (p.en && p.en.process) ? p.en.process : ''
+    },
+    bg: {
+      name: (p.bg && p.bg.name) ? p.bg.name : (p.name || ''),
+      region: (p.bg && p.bg.region) ? p.bg.region : (p.category || ''),
+      notes: (p.bg && p.bg.notes) ? p.bg.notes : (p.description || ''),
+      process: (p.bg && p.bg.process) ? p.bg.process : ''
+    }
+  }));
+}
+
+function mapSupabaseRow(p) {
+  return {
+    id: p.id,
+    category: p.category || 'filter',
+    badge: p.badge || '',
+    image: p.image_url || p.image || '',
+    price: p.price || 0,
+    price_500: p.price_500 != null ? p.price_500 : ((p.price || 0) * 2),
+    price_1000: p.price_1000 != null ? p.price_1000 : ((p.price || 0) * 4),
+    roast: p.roast === null || p.roast === undefined ? 50 : p.roast,
+    stripeLink: p.stripe_link || p.stripeLink || '',
+    en: {
+      name: toLatin(p.name_en || p.name || ''),
+      region: toLatin(p.region_en || p.region || p.category || ''),
+      notes: p.description_en || p.description || '',
+      process: p.process_en || p.process || ''
+    },
+    bg: {
+      name: p.name_bg || p.name || '',
+      region: p.region_bg || p.region || p.category || '',
+      notes: p.description_bg || p.description || '',
+      process: p.process_bg || p.process || ''
+    }
+  };
+}
 
 module.exports = async (req, res) => {
   try {
-
-    console.log("ENV CHECK", {
-      url: !!process.env.SUPABASE_URL,
-      key: !!process.env.SUPABASE_SERVICE_KEY
-    });
-
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
 
@@ -16,8 +68,15 @@ module.exports = async (req, res) => {
       return res.status(200).end();
     }
 
-    if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
-      throw new Error('Missing SUPABASE env variables');
+    const configured = !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY);
+
+    // Diagnostic: only booleans, never secrets.
+    console.log('Products ENV CHECK', { configured });
+
+    if (!configured) {
+      const products = loadStaticProducts();
+      console.log('Products source: fallback (supabase not configured), count=', products.length);
+      return res.status(200).json({ products, source: 'fallback', reason: 'not_configured' });
     }
 
     const supabase = createClient(
@@ -25,47 +84,45 @@ module.exports = async (req, res) => {
       process.env.SUPABASE_SERVICE_KEY
     );
 
-    // select('*'), за да работи както преди, така и след добавянето на
-    // допълнителните колони (name_bg, region, badge, roast, sort_order, active ...)
     const { data, error } = await supabase
       .from('products')
       .select('*')
       .order('created_at', { ascending: true });
 
-    if (error) throw error;
+    if (error) {
+      // Safe diagnostic: message/code/details only, no secrets.
+      console.error('Products Supabase error:', {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint
+      });
+      const products = loadStaticProducts();
+      console.log('Products source: fallback (supabase error), count=', products.length);
+      return res.status(200).json({ products, source: 'fallback', reason: 'supabase_error', error: error.message });
+    }
 
     const rows = (data || [])
       .filter(p => p.active !== false)
-      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)); // стабилно сортиране
+      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
 
-    const products = rows.map(p => ({
-      id: p.id,
-      category: p.category || 'filter',
-      badge: p.badge || '',
-      image: p.image_url || '',
-      price: p.price || 0,
-      price_500: p.price_500 || (p.price * 2) || 0,
-      price_1000: p.price_1000 || (p.price * 4) || 0,
-      roast: p.roast === null || p.roast === undefined ? 50 : p.roast,
-      stripeLink: '',
-      en: {
-        name: toLatin(p.name || ''),
-        region: toLatin(p.region || p.category || ''),
-        notes: p.description || '',
-        process: p.process || ''
-      },
-      bg: {
-        name: p.name_bg || p.name || '',
-        region: p.region_bg || p.region || p.category || '',
-        notes: p.description_bg || p.description || '',
-        process: p.process_bg || p.process || ''
-      }
-    }));
+    if (rows.length === 0) {
+      console.log('Products Supabase: valid but empty (0 active rows out of', (data || []).length, 'total)');
+    }
 
-    return res.status(200).json({ products });
+    const products = rows.map(mapSupabaseRow);
+    console.log('Products source: supabase, count=', products.length, 'raw=', (data || []).length);
+
+    return res.status(200).json({ products, source: 'supabase', total: (data || []).length });
 
   } catch (err) {
-    console.error('Products error:', err);
-    return res.status(500).json({ error: 'Failed to load products' });
+    console.error('Products unexpected error:', err && err.message ? err.message : err);
+    try {
+      const products = loadStaticProducts();
+      console.log('Products source: fallback (unexpected error), count=', products.length);
+      return res.status(200).json({ products, source: 'fallback', reason: 'unexpected_error', error: String(err && err.message || err) });
+    } catch (e) {
+      return res.status(500).json({ error: 'Failed to load products' });
+    }
   }
 };
