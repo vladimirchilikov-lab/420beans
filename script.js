@@ -96,8 +96,87 @@ async function loadData() {
       // Populate marquee from real products (used if settings.marquee not set)
       window._productsForMarquee = products;
       window._productSource = productSource;
+    } else if (products !== null && products !== undefined) {
+      // Products array exists but is not a valid array (e.g., API returned {products: [...]} format
+      // or other edge case). Try to extract products from wrapper format.
+      let extractedProducts = [];
+      if (Array.isArray(products)) {
+        extractedProducts = products;
+      } else if (typeof products === 'object' && products !== null) {
+        // Handle { products: [...] } wrapper format from API
+        if (Array.isArray(products.products)) {
+          extractedProducts = products.products;
+        } else if (Array.isArray(products.data)) {
+          extractedProducts = products.data;
+        }
+      }
+      if (extractedProducts.length > 0) {
+        products = extractedProducts;
+        CATALOG = {};
+        products.forEach(p => {
+          const enName = p.en?.name || p.name || '';
+          const bgName = p.bg?.name || p.name || '';
+          CATALOG[p.id] = {
+            en:         enName,
+            bg:         bgName,
+            price:      p.price,
+            price_500:  p.price_500,
+            price_1000: p.price_1000,
+            roast:      p.roast  || 0,
+            stripeLink: p.stripeLink || '',
+            color:      'linear-gradient(160deg,#1A1512,#2C1810)',
+            image:      p.image  || p.image_url || '',
+            category:   p.category || 'filter',
+            badge:      p.badge  || '',
+            _en: p.en || { name: enName, region: p.category || '', notes: p.description || '', process: '' },
+            _bg: p.bg || { name: bgName, region: p.category || '', notes: p.description || '', process: '' },
+          };
+        });
+        renderProducts(products);
+        window._productSource = productSource || 'api';
+      } else {
+        // No extractable products - use fallback catalog
+        useFallbackCatalog();
+        // Build products array from CATALOG for rendering (fallback catalog format differs from API format)
+        const fallbackProducts = [];
+        Object.entries(CATALOG).forEach(([id, product]) => {
+          fallbackProducts.push({
+            id: id,
+            category: product.category || 'filter',
+            badge: product.badge || '',
+            image: product.image || '',
+            price: product.price || 0,
+            price_500: product.price_500 != null ? product.price_500 : product.price * 2,
+            price_1000: product.price_1000 != null ? product.price_1000 : product.price * 4,
+            roast: product.roast || 0,
+            stripeLink: product.stripeLink || '',
+            en: { name: product.en || '', region: product.category || '', notes: product.description || '', process: '' },
+            bg: { name: product.bg || '', region: product.category || '', notes: product.description || '', process: '' }
+          });
+        });
+        renderProducts(fallbackProducts);
+        window._productSource = 'fallback-catalog';
+      }
     } else {
       useFallbackCatalog();
+      // Build products array from CATALOG for rendering (fallback catalog format differs from API format)
+      const fallbackProducts = [];
+      Object.entries(CATALOG).forEach(([id, product]) => {
+        fallbackProducts.push({
+          id: id,
+          category: product.category || 'filter',
+          badge: product.badge || '',
+          image: product.image || '',
+          price: product.price || 0,
+          price_500: product.price_500 != null ? product.price_500 : product.price * 2,
+          price_1000: product.price_1000 != null ? product.price_1000 : product.price * 4,
+          roast: product.roast || 0,
+          stripeLink: product.stripeLink || '',
+          en: { name: product.en || '', region: product.category || '', notes: product.description || '', process: '' },
+          bg: { name: product.bg || '', region: product.category || '', notes: product.description || '', process: '' }
+        });
+      };
+      renderProducts(fallbackProducts);
       window._productSource = 'fallback-catalog';
     }
 
