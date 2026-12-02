@@ -1,14 +1,14 @@
-<!DOCTYPE html>
-<html lang="en">
+﻿<!DOCTYPE html>
+<html lang="bg">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<!-- ── SEO ── -->
-<title>420 Beans — Specialty Coffee | Специалти Кафе</title>
-<meta name="description" content="420 Beans — specialty coffee with verified farm-to-cup traceability. Light, medium and dark roasts delivered fresh. Специалти кафе с проследим произход. Доставено прясно.">
-<meta name="keywords" content="specialty coffee, coffee Bulgaria, 420 beans, single origin, специално кафе, кафе България">
-<meta property="og:title" content="420 Beans — Specialty Coffee">
+<!-- ΓöÇΓöÇ SEO ΓöÇΓöÇ -->
+<title>420 Beans ΓÇö Specialty Coffee | ╨í╨┐╨╡╤å╨╕╨░╨╗╤é╨╕ ╨Ü╨░╤ä╨╡</title>
+<meta name="description" content="420 Beans ΓÇö specialty coffee with verified farm-to-cup traceability. Light, medium and dark roasts delivered fresh. ╨í╨┐╨╡╤å╨╕╨░╨╗╤é╨╕ ╨║╨░╤ä╨╡ ╤ü ╨┐╤Ç╨╛╤ü╨╗╨╡╨┤╨╕╨╝ ╨┐╤Ç╨╛╨╕╨╖╤à╨╛╨┤. ╨ö╨╛╤ü╤é╨░╨▓╨╡╨╜╨╛ ╨┐╤Ç╤Å╤ü╨╜╨╛.">
+<meta name="keywords" content="specialty coffee, coffee Bulgaria, 420 beans, single origin, ╤ü╨┐╨╡╤å╨╕╨░╨╗╨╜╨╛ ╨║╨░╤ä╨╡, ╨║╨░╤ä╨╡ ╨æ╤è╨╗╨│╨░╤Ç╨╕╤Å">
+<meta property="og:title" content="420 Beans ΓÇö Specialty Coffee">
 <meta property="og:description" content="Carefully selected high-quality coffee focused on flavour profile and traceable single-farm origin.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://420beans.vercel.app/">
@@ -21,7 +21,7 @@
   "@context": "https://schema.org",
   "@type": "Organization",
   "name": "420 Beans",
-  "alternateName": "420 зърна",
+  "alternateName": "420 ╨╖╤è╤Ç╨╜╨░",
   "url": "https://420beans.vercel.app/",
   "email": "hello@420beans.com",
   "description": "Specialty coffee with traceable single-farm origin."
@@ -106,7 +106,7 @@
 
 <div class="error-banner" id="errorBanner">
   <span id="errorMsg">Payment error. Please try again.</span>
-  <button class="error-close" onclick="hideError()">×</button>
+  <button class="error-close" onclick="hideError()">├ù</button>
 </div>
 
 <div class="cursor" id="cursor"></div>
@@ -119,7 +119,7 @@
 <div class="cart-drawer" id="cartDrawer">
   <div class="cart-header">
     <div class="cart-title" data-i18n="cart.title">Your Cart</div>
-    <button class="cart-close" onclick="closeCart()">×</button>
+    <button class="cart-close" onclick="closeCart()">├ù</button>
   </div>
   <div class="cart-body" id="cartBody">
     <div class="cart-empty">Your cart is empty.<br>Discover our collection below.</div>
@@ -127,7 +127,7 @@
   <div class="cart-footer" id="cartFooter" style="display:none">
     <div class="cart-total">
       <span data-i18n="cart.total">Total</span>
-      <span class="cart-total-price" id="cartTotal">€0.00</span>
+      <span class="cart-total-price" id="cartTotal">Γé¼0.00</span>
     </div>
     <button class="btn-checkout" id="checkoutBtn" onclick="startCheckout()" data-i18n="cart.checkout">
       Proceed to Checkout
@@ -145,17 +145,17 @@
 <div class="chat-drawer" id="chatDrawer" role="dialog" aria-modal="false" aria-labelledby="chatTitle">
   <div class="chat-header">
     <div class="chat-header-info">
-      <span class="chat-avatar" aria-hidden="true">☕</span>
+      <span class="chat-avatar" aria-hidden="true">Γÿò</span>
       <div>
         <div class="chat-title" id="chatTitle" data-i18n="chat.title">Coffee Advisor</div>
         <div class="chat-subtitle" data-i18n="chat.subtitle">Ask me anything about coffee</div>
       </div>
     </div>
-    <button class="chat-close" onclick="closeChat()" aria-label="Close chat" data-i18n-aria-label="chat.close">×</button>
+    <button class="chat-close" onclick="closeChat()" aria-label="Close chat" data-i18n-aria-label="chat.close">├ù</button>
   </div>
   <div class="chat-body" id="chatBody"></div>
   <div class="chat-input-row">
-    <input type="text" id="chatInput" class="chat-input" data-i18n-placeholder="chat.placeholder" data-i18n-aria-label="chat.inputLabel" aria-label="Message to the coffee advisor" placeholder="Ask about a coffee or a brew method…" maxlength="600" />
+    <input type="text" id="chatInput" class="chat-input" data-i18n-placeholder="chat.placeholder" data-i18n-aria-label="chat.inputLabel" aria-label="Message to the coffee advisor" placeholder="Ask about a coffee or a brew methodΓÇª" maxlength="600" />
     <button class="chat-send" id="chatSendBtn" onclick="sendChatMessage()" aria-label="Send message" data-i18n-aria-label="chat.send">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
         <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
@@ -191,7 +191,7 @@
   </ul>
   <div class="nav-right">
     <div class="lang-switcher">
-      <button class="lang-btn"        id="btnBG" onclick="setLang('bg')">БГ</button>
+      <button class="lang-btn"        id="btnBG" onclick="setLang('bg')">╨æ╨ô</button>
       <button class="lang-btn active" id="btnEN" onclick="setLang('en')">EN</button>
     </div>
     <span class="nav-cart" onclick="openCart()">
@@ -203,7 +203,7 @@
 
 <section class="hero">
   <div class="hero-left">
-    <p class="hero-eyebrow" data-i18n="hero.eyebrow">Specialty Coffee — Est. 2024</p>
+    <p class="hero-eyebrow" data-i18n="hero.eyebrow">Specialty Coffee ΓÇö Est. 2024</p>
     <h1 class="hero-title" data-i18n-html="hero.title">
       Obsess<em>ively</em><br>Good<br>Coffee.
     </h1>
@@ -239,18 +239,18 @@
 
 <div class="marquee-wrap" aria-hidden="true">
   <div class="marquee-track is-ready">
-    <span class="marquee-item">Ethiopia Yirgacheffe</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Colombia Huila</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Guatemala Antigua</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Kenya AA</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Costa Rica Tarrazu</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Brazil Cerrado</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Ethiopia Yirgacheffe</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Colombia Huila</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Guatemala Antigua</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Kenya AA</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Costa Rica Tarrazu</span><span class="marquee-dot">·</span>
-    <span class="marquee-item">Brazil Cerrado</span><span class="marquee-dot">·</span>
+    <span class="marquee-item">Ethiopia Yirgacheffe</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Colombia Huila</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Guatemala Antigua</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Kenya AA</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Costa Rica Tarrazu</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Brazil Cerrado</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Ethiopia Yirgacheffe</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Colombia Huila</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Guatemala Antigua</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Kenya AA</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Costa Rica Tarrazu</span><span class="marquee-dot">┬╖</span>
+    <span class="marquee-item">Brazil Cerrado</span><span class="marquee-dot">┬╖</span>
   </div>
 </div>
 
@@ -266,19 +266,19 @@
   </div>
   <div class="intro-right reveal reveal-delay-2">
     <div class="stat-box">
-      <div class="stat-icon">⬡</div>
+      <div class="stat-icon">Γ¼í</div>
       <div class="stat-label" data-i18n="about.stat1">Interesting<br>Process Methods</div>
     </div>
     <div class="stat-box">
-      <div class="stat-icon">◉</div>
+      <div class="stat-icon">Γùë</div>
       <div class="stat-label" data-i18n="about.stat2">Unique<br>Flavour Profiles</div>
     </div>
     <div class="stat-box">
-      <div class="stat-icon">↯</div>
+      <div class="stat-icon">Γå»</div>
       <div class="stat-label" data-i18n="about.stat3">Farm-to-Roaster<br>Traceability</div>
     </div>
     <div class="stat-box">
-      <div class="stat-icon">◈</div>
+      <div class="stat-icon">Γùê</div>
       <div class="stat-label" data-i18n="about.stat4">Precision<br>Roasting</div>
     </div>
   </div>
@@ -307,24 +307,24 @@
 
 <div class="feature-strip">
   <div class="feature-item reveal">
-    <span class="feature-icon" aria-hidden="true">⬡</span>
+    <span class="feature-icon" aria-hidden="true">Γ¼í</span>
     <div class="feature-title" data-i18n="feat1.title">Direct Trade</div>
     <p class="feature-desc" data-i18n="feat1.desc">We source directly from producers with verified traceability to specific farms.</p>
   </div>
   <div class="feature-item reveal reveal-delay-1">
-    <span class="feature-icon" aria-hidden="true">◈</span>
+    <span class="feature-icon" aria-hidden="true">Γùê</span>
     <div class="feature-title" data-i18n="feat2.title">Roasted Fresh</div>
     <p class="feature-desc" data-i18n="feat2.desc">Every batch is roasted to order and ships within 24 hours of your purchase.</p>
   </div>
   <div class="feature-item reveal reveal-delay-2">
-    <span class="feature-icon" aria-hidden="true">◎</span>
+    <span class="feature-icon" aria-hidden="true">ΓùÄ</span>
     <div class="feature-title" data-i18n="feat3.title">Traceable Origin</div>
-    <p class="feature-desc" data-i18n="feat3.desc">Full transparency — every bag is traceable to its specific farm and harvest.</p>
+    <p class="feature-desc" data-i18n="feat3.desc">Full transparency ΓÇö every bag is traceable to its specific farm and harvest.</p>
   </div>
   <div class="feature-item reveal reveal-delay-3">
-    <span class="feature-icon" aria-hidden="true">⬙</span>
+    <span class="feature-icon" aria-hidden="true">Γ¼Ö</span>
     <div class="feature-title" data-i18n="feat4.title">Free Shipping</div>
-    <p class="feature-desc" data-i18n="feat4.desc">Complimentary shipping on all orders over €30. No codes required.</p>
+    <p class="feature-desc" data-i18n="feat4.desc">Complimentary shipping on all orders over Γé¼30. No codes required.</p>
   </div>
 </div>
 
@@ -334,7 +334,7 @@
       From<br>Field to<br><em class="text-warm">Cup.</em>
     </h2>
     <p class="process-body reveal reveal-delay-2" data-i18n="process.body">
-      We carefully select high-quality coffee with a focus on flavour profile and traceable origin — from careful selection to your doorstep.
+      We carefully select high-quality coffee with a focus on flavour profile and traceable origin ΓÇö from careful selection to your doorstep.
     </p>
   </div>
   <div class="process-steps">
@@ -346,17 +346,17 @@
     <div class="step reveal reveal-delay-1">
       <div class="step-num">02</div>
       <h3 class="step-title" data-i18n="step2.title">Processing</h3>
-      <p class="step-desc" data-i18n="step2.desc">Natural, washed, or honey — each lot is processed using the method that best expresses its origin character.</p>
+      <p class="step-desc" data-i18n="step2.desc">Natural, washed, or honey ΓÇö each lot is processed using the method that best expresses its origin character.</p>
     </div>
     <div class="step reveal reveal-delay-2">
       <div class="step-num">03</div>
       <h3 class="step-title" data-i18n="step3.title">Roasting</h3>
-      <p class="step-desc" data-i18n="step3.desc">Small-batch drum roasters run precision profiles tuned to within 2°C, developing sweetness without sacrificing origin character.</p>
+      <p class="step-desc" data-i18n="step3.desc">Small-batch drum roasters run precision profiles tuned to within 2┬░C, developing sweetness without sacrificing origin character.</p>
     </div>
     <div class="step reveal reveal-delay-3">
       <div class="step-num">04</div>
       <h3 class="step-title" data-i18n="step4.title">Delivery</h3>
-      <p class="step-desc" data-i18n="step4.desc">Nitrogen-flushed, heat-sealed, and shipped same-day. Your coffee arrives at peak freshness — ready to brew.</p>
+      <p class="step-desc" data-i18n="step4.desc">Nitrogen-flushed, heat-sealed, and shipped same-day. Your coffee arrives at peak freshness ΓÇö ready to brew.</p>
     </div>
   </div>
 </section>
@@ -368,7 +368,7 @@
       Fresh coffee.<br><em>On repeat.</em>
     </h2>
     <p class="sub-desc" data-i18n="sub.desc">
-      Subscribe and save 15% on every order. Choose your cadence — weekly, bi-weekly, or monthly. Pause or cancel anytime.
+      Subscribe and save 15% on every order. Choose your cadence ΓÇö weekly, bi-weekly, or monthly. Pause or cancel anytime.
     </p>
     <div class="sub-form">
       <input class="sub-input" type="email" id="subEmail"
@@ -462,7 +462,7 @@
     </div>
   </div>
   <div class="footer-bottom">
-    <p class="footer-copy" data-i18n="footer.copy">© 2024 420 Beans. All rights reserved.</p>
+    <p class="footer-copy" data-i18n="footer.copy">┬⌐ 2024 420 Beans. All rights reserved.</p>
     <div class="footer-social">
       <a href="#" aria-label="Instagram">Instagram</a>
       <a href="#" aria-label="Facebook">Facebook</a>

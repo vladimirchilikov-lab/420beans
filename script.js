@@ -175,7 +175,7 @@ async function loadData() {
           en: { name: product.en || '', region: product.category || '', notes: product.description || '', process: '' },
           bg: { name: product.bg || '', region: product.category || '', notes: product.description || '', process: '' }
         });
-      };
+      });
       renderProducts(fallbackProducts);
       window._productSource = 'fallback-catalog';
     }
@@ -193,7 +193,7 @@ async function loadData() {
 
   } catch (err) {
     console.warn('Data load error, using fallback:', err.message);
-    useFallbackCatalog();
+    try { useFallbackCatalog(); renderFallbackCatalog(); } catch (_) { /* keep loader state visible via fallback renderer */ }
   }
 }
 
@@ -255,6 +255,7 @@ function applySiteSettings(s) {
 function renderProducts(products) {
   const grid = document.getElementById('productGrid');
   if (!grid) return;
+  try {
   if (!products || !products.length) {
     grid.innerHTML = '<p class="cart-empty" style="grid-column:1/-1">No products available.</p>';
     return;
@@ -279,7 +280,7 @@ function renderProducts(products) {
     const productImage = safeImageUrl(p.image || p.image_url || '');
     const enName = p.en?.name || p.name || '';
     if (productImage) {
-      visual = `<div class="product-visual"><img src="${escapeAttr(productImage)}" alt="${escapeAttr(enName)}" class="product-img" loading="lazy"></div>`;
+      visual = `<div class="product-visual"><img src="${escapeAttr(productImage)}" alt="${escapeAttr(enName)}" class="product-img" loading="lazy" onerror="this.onerror=null;this.style.display='none'"></div>`;
     } else if (isMerch) {
       visual = `<div class="product-visual merch-visual merch-${escapeAttr(p.id)}"><div class="merch-shape"><span class="merch-brand-tag">420 Beans</span><span class="merch-sub-tag">${escapeHtml(enName)}</span></div></div>`;
     } else {
@@ -344,6 +345,10 @@ function renderProducts(products) {
   initRoastBars();
   initCursor();
   applyProductLanguage();
+  } catch (err) {
+    console.error('renderProducts failed:', err);
+    grid.innerHTML = '<p class="cart-empty" style="grid-column:1/-1">Unable to load products. Please refresh.</p>';
+  }
 }
 
 /* ─────────────────────────────────────────────────────
@@ -393,9 +398,27 @@ function applyProductLanguage() {
 ───────────────────────────────────────────────────────*/
 function useFallbackCatalog() {
   CATALOG = {
-    p1: { en:'Jimma Makhore', bg:'Джима Махоре', price:1400, price_500:2800, price_1000:5600, color:'linear-gradient(170deg,#C8A97A,#A07845)', stripeLink:'', image:'' },
-    p2: { en:'Huila Nocturne', bg:'Уила Ноктюрн', price:1600, price_500:3200, price_1000:6400, color:'linear-gradient(170deg,#E8E0F0,#B8A8D0)', stripeLink:'', image:'' },
+    p1: { en:'Jimma Makhore', bg:'Джима Махоре', price:1400, price_500:2800, price_1000:5600, color:'linear-gradient(170deg,#C8A97A,#A07845)', stripeLink:'', image:'', category:'filter', roast:50, _en:{name:'Jimma Makhore',region:'Ethiopia',notes:'',process:''}, _bg:{name:'Джима Махоре',region:'Етиопия',notes:'',process:''} },
+    p2: { en:'Huila Nocturne', bg:'Уила Ноктюрн', price:1600, price_500:3200, price_1000:6400, color:'linear-gradient(170deg,#E8E0F0,#B8A8D0)', stripeLink:'', image:'', category:'espresso', roast:60, _en:{name:'Huila Nocturne',region:'Colombia',notes:'',process:''}, _bg:{name:'Уила Ноктюрн',region:'Колумбия',notes:'',process:''} },
   };
+}
+
+function renderFallbackCatalog() {
+  const fallbackProducts = Object.entries(CATALOG).map(([id, product]) => ({
+    id,
+    category: product.category || 'filter',
+    badge: product.badge || '',
+    image: product.image || '',
+    price: product.price || 0,
+    price_500: product.price_500 != null ? product.price_500 : (product.price || 0) * 2,
+    price_1000: product.price_1000 != null ? product.price_1000 : (product.price || 0) * 4,
+    roast: product.roast || 0,
+    stripeLink: product.stripeLink || '',
+    en: product._en || { name: product.en || '', region: '', notes: '', process: '' },
+    bg: product._bg || { name: product.bg || '', region: '', notes: '', process: '' }
+  }));
+  window._productSource = 'fallback-catalog';
+  renderProducts(fallbackProducts);
 }
 
 
@@ -478,13 +501,28 @@ function initScrollEffects() {
 function initCursor() {
   const cursor = $('#cursor');
   const ring   = $('#cursorRing');
-  if (!cursor || window.matchMedia('(pointer: coarse)').matches) return;
+  if (!cursor || !ring) return;
+  const finePointer = window.matchMedia('(pointer: fine)').matches || window.matchMedia('(any-pointer: fine)').matches;
+  if (!finePointer) return;
+  if (window.__cursorInitialized) {
+    // Refresh hover targets for dynamically rendered elements without duplicating move listener.
+    attachCursorHoverTargets(cursor, ring);
+    return;
+  }
+  window.__cursorInitialized = true;
+  document.body.classList.add('has-custom-cursor');
   document.addEventListener('mousemove', e => {
     cursor.style.left = e.clientX + 'px';
     cursor.style.top  = e.clientY + 'px';
     setTimeout(() => { ring.style.left = e.clientX + 'px'; ring.style.top = e.clientY + 'px'; }, 80);
-  });
+  }, { passive: true });
+  attachCursorHoverTargets(cursor, ring);
+}
+
+function attachCursorHoverTargets(cursor, ring) {
   $$('a, button, .product-card, .nav-cart').forEach(el => {
+    if (el.dataset.cursorBound === '1') return;
+    el.dataset.cursorBound = '1';
     el.addEventListener('mouseenter', () => { cursor.style.transform = 'translate(-50%,-50%) scale(2.2)'; cursor.style.background = 'var(--warm)'; ring.style.opacity = '0.8'; });
     el.addEventListener('mouseleave', () => { cursor.style.transform = 'translate(-50%,-50%) scale(1)'; cursor.style.background = 'var(--ink)'; ring.style.opacity = '0.4'; });
   });
@@ -859,17 +897,28 @@ function initChat() {
    INIT
 ───────────────────────────────────────────────────────*/
 document.addEventListener('DOMContentLoaded', async () => {
-  await loadData();
-  applyTranslations();
-  applyProductLanguage();
-  updateCartUI();
-  initScrollEffects();
-  initCursor();
-  initReveal();
-  initFilters();
-  initRoastBars();
-  initChat();
-  setLang(lang); // прилага активния бутон
+  // Apply language early (saved preference wins, default bg) to reduce flicker.
+  try { setLang(lang); } catch (e) { console.warn('Language init failed:', e); }
+
+  // Independent UI subsystems — failures must not block each other.
+  try { initScrollEffects(); } catch (e) { console.warn('Scroll init failed:', e); }
+  try { initCursor(); } catch (e) { console.warn('Cursor init failed:', e); }
+  try { initReveal(); } catch (e) { console.warn('Reveal init failed:', e); }
+  try { initFilters(); } catch (e) { console.warn('Filters init failed:', e); }
+  try { initRoastBars(); } catch (e) { console.warn('Roast bars init failed:', e); }
+  try { initChat(); } catch (e) { console.warn('Chat init failed:', e); }
+
+  // Product pipeline — isolated so it cannot prevent UI init above.
+  try {
+    await loadData();
+  } catch (e) {
+    console.warn('loadData failed:', e);
+    try { useFallbackCatalog(); renderFallbackCatalog(); } catch (_) {}
+  }
+
+  // Re-apply dynamic product text/cart after data load.
+  try { applyProductLanguage(); } catch (e) { console.warn('Product language apply failed:', e); }
+  try { updateCartUI(); } catch (e) { console.warn('Cart UI update failed:', e); }
 });
 
 /* Expose globals */
