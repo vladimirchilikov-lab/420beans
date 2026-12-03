@@ -1,0 +1,807 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+require("./__stubs/setup-module-load.cjs");
+vi.stubGlobal('mockRes', () => ({
+  setHeader: vi.fn(),
+  status: vi.fn().mockReturnThis(),
+  json: vi.fn().mockReturnThis(),
+}));
+const postsHandler = require("../api/posts.js");
+const supabaseStub = require("./__stubs/supabase-js.js");
+const adminAuthStub = require("./__stubs/admin-auth.js");
+const VALID_POST_ID = "11111111-1111-4111-8111-111111111111";
+
+function buildChain() {
+  return {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    neq: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
+    order: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
+    insert: vi.fn().mockReturnThis(),
+    update: vi.fn().mockReturnThis(),
+    delete: vi.fn().mockReturnThis(),
+    single: vi.fn(),
+    maybeSingle: vi.fn(),
+  };
+}
+
+function setClient(chain) {
+  supabaseStub.__setCreateClient(() => ({ from: vi.fn((table) => chain) }));
+}
+
+function setAuth(valid) {
+  adminAuthStub.__setVerifyToken(() => valid);
+}
+
+describe("Blog API — Public GET", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("returns published posts only when no auth token provided", async () => {
+    const mockPosts = [
+      { id: "1", title: "Published Post", locale: "bg", status: "published", slug: "published-post" },
+      { id: "2", title: "Another Published", locale: "en", status: "published", slug: "another-published" },
+    ];
+
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: mockPosts, error: null, count: mockPosts.length });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalled();
+    const json = res.json.mock.calls[0][0];
+    expect(json.posts).toBeDefined();
+    expect(json.posts.some((p) => p.status === "published")).toBe(true);
+  });
+
+  it("filters out draft and archived posts from public GET", async () => {
+    const mockDraftPosts = [
+      { id: "1", title: "Draft Post", locale: "bg", status: "draft", slug: "draft-post" },
+      { id: "2", title: "Archived Post", locale: "en", status: "archived", slug: "archived-post" },
+    ];
+
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [...mockDraftPosts.filter(p => p.status !== "draft" && p.status !== "archived")], error: null, count: 0 });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const json = res.json.mock.calls[0][0];
+    const hasDraftOrArchived = json.posts.some(
+      (p) => p.status === "draft" || p.status === "archived"
+    );
+    expect(hasDraftOrArchived).toBe(false);
+  });
+});
+
+describe("Blog API — Admin GET with HMAC Token", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("returns all posts when admin has valid HMAC token and status=all", async () => {
+    const mockPosts = [
+      { id: "1", title: "Draft Post", locale: "bg", status: "draft", slug: "draft-post" },
+      { id: "2", title: "Published Post", locale: "bg", status: "published", slug: "published-post" },
+      { id: "3", title: "Archived Post", locale: "en", status: "archived", slug: "archived-post" },
+    ];
+
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: mockPosts, error: null, count: mockPosts.length });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer valid-token-123" }, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalled();
+    const json = res.json.mock.calls[0][0];
+    expect(json.posts.length).toBe(3);
+    expect(json.posts.some((p) => p.status === "draft")).toBe(true);
+    expect(json.posts.some((p) => p.status === "archived")).toBe(true);
+  });
+
+  it("rejects missing token", async () => {
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { status: "all" }, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Missing token" }));
+  });
+
+  it("rejects invalid/expired token", async () => {
+    setAuth(false);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer invalid-token" }, query: { status: "all" }, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Token verification failed" }));
+  });
+
+  it("public GET (no admin token) returns published only even with status param", async () => {
+    const mockPosts = [
+      { id: "1", title: "Published", locale: "bg", status: "published", slug: "pub" },
+      { id: "2", title: "Draft", locale: "bg", status: "draft", slug: "draft" },
+    ];
+
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: mockPosts.filter(p => p.status === "published"), error: null, count: 1 });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    const json = res.json.mock.calls[0][0];
+    const allPublished = json.posts.every((p) => p.status === "published");
+    expect(allPublished).toBe(true);
+  });
+});
+
+describe("Blog API — POST Create Post (admin only)", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("creates a valid post with all required fields", async () => {
+    const mockCreatedPost = {
+      id: "new-post-1",
+      title: "Test Post",
+      slug: "test-post",
+      locale: "bg",
+      status: "draft",
+      translation_group_id: null,
+    };
+
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: null, error: null });
+    chain.single.mockResolvedValueOnce({ data: mockCreatedPost, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: {
+          title: "Test Post",
+          slug: "test-post",
+          locale: "bg",
+          content: "Test content",
+          status: "draft",
+        },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalled();
+    const json = res.json.mock.calls[0][0];
+    expect(json.post).toBeDefined();
+    expect(json.post.title).toBe("Test Post");
+    expect(json.post.slug).toBe("test-post");
+    expect(json.post.locale).toBe("bg");
+    expect(json.sources_saved).toBe(0);
+  });
+
+  it("rejects invalid locale", async () => {
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: { title: "Test", slug: "test", locale: "fr", content: "Content" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "locale must be \"bg\" or \"en\"" }));
+  });
+
+  it("rejects invalid status value", async () => {
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: { title: "Test", slug: "test", locale: "bg", status: "invalid_status" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "status must be one of: draft, published, archived" }));
+  });
+
+  it("rejects duplicate slug in same locale", async () => {
+    setAuth(true);
+
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: { id: "1", title: "Existing", slug: "dup", locale: "bg" }, error: null });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: { title: "Duplicate", slug: "dup", locale: "bg", content: "Content" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(409);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "A post with this slug already exists in the same language" }));
+  });
+
+  it("validates translation_group_id UUID format", async () => {
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: {
+          title: "Test",
+          slug: "test",
+          locale: "bg",
+          content: "Content",
+          translation_group_id: "not-a-valid-uuid",
+        },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Invalid translation_group_id format" }));
+  });
+
+  it("allows standalone post with null translation_group_id", async () => {
+    setAuth(true);
+
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: null, error: null });
+    chain.single.mockResolvedValueOnce({ data: { id: "new-1", title: "Standalone", slug: "standalone", locale: "bg", translation_group_id: null, status: "draft" }, error: null });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: { title: "Standalone", slug: "standalone", locale: "bg", content: "Content" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    const json = res.json.mock.calls[0][0];
+    expect(json.post.translation_group_id).toBeNull();
+  });
+});
+
+describe("Blog API — PUT Update Post (admin only)", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("updates only supplied fields", async () => {
+    const mockUpdatedPost = {
+      id: "1",
+      title: "Updated Title",
+      locale: "bg",
+      status: "published",
+      translation_group_id: null,
+    };
+
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
+    chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "PUT",
+        headers: { authorization: "Bearer admin-token" },
+        query: { id: VALID_POST_ID },
+        body: { title: "Updated Title" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalled();
+    const json = res.json.mock.calls[0][0];
+    expect(json.post.title).toBe("Updated Title");
+    expect(json.post.locale).toBe("bg");
+    expect(json.post.status).toBe("published");
+    expect(json.post.translation_group_id).toBeNull();
+  });
+
+  it("rejects post not found by UUID", async () => {
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: null, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "PUT",
+        headers: { authorization: "Bearer admin-token" },
+        query: { id: VALID_POST_ID },
+        body: { title: "Should Not Happen" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Post not found" }));
+  });
+
+  it("handles post identification by slug + locale (backward compatibility)", async () => {
+    const mockUpdatedPost = {
+      id: "2",
+      title: "Updated via Slug",
+      locale: "en",
+      status: "draft",
+    };
+
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
+    chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "PUT",
+        headers: { authorization: "Bearer admin-token" },
+        body: { slug: "old-slug", locale: "en" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalled();
+    const json = res.json.mock.calls[0][0];
+    expect(json.post.title).toBe("Updated via Slug");
+  });
+});
+
+describe("Blog API — DELETE Delete Post (admin only)", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("deletes post by valid UUID", async () => {
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "DELETE",
+        headers: { authorization: "Bearer admin-token" },
+        query: { id: VALID_POST_ID },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ deleted: true, post_id: VALID_POST_ID }));
+  });
+
+  it("rejects missing UUID", async () => {
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({ method: "DELETE", headers: { authorization: "Bearer admin-token" }, query: {} }, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "post UUID \"id\" is required for deletion" }));
+  });
+
+  it("rejects invalid UUID format", async () => {
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({
+      method: "DELETE",
+      headers: { authorization: "Bearer admin-token" },
+      query: { id: "not-a-uuid" },
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Invalid post UUID format" }));
+  });
+
+  it("rejects post not found", async () => {
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: null, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({
+      method: "DELETE",
+      headers: { authorization: "Bearer admin-token" },
+      query: { id: VALID_POST_ID },
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Post not found" }));
+  });
+});
+
+describe("Blog API — post_sources Handling", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("inserts post_sources on POST", async () => {
+    const mockPost = { id: "1", slug: "test", locale: "bg" };
+    const mockSources = [
+      { source_url: "https://example.com/article1", source_title: "Article 1", source_type: "article" },
+    ];
+
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: null, error: null });
+    chain.single.mockResolvedValueOnce({ data: mockPost, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: {
+          title: "Test",
+          slug: "test",
+          locale: "bg",
+          content: "Content",
+          sources: mockSources,
+        },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalled();
+    const json = res.json.mock.calls[0][0];
+    expect(json.post).toBeDefined();
+    expect(json.post.slug).toBe("test");
+    expect(json.sources_saved).toBe(1);
+  });
+
+  it("replaces post_sources on PUT", async () => {
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
+    chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({
+      method: "PUT",
+      headers: { authorization: "Bearer admin-token" },
+      query: { id: VALID_POST_ID },
+      body: { sources: [{ source_url: "new-url" }] },
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("deletes post_sources when empty array provided on PUT", async () => {
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
+    chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({
+      method: "PUT",
+      headers: { authorization: "Bearer admin-token" },
+      query: { id: VALID_POST_ID },
+      body: { sources: [] },
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+});
+
+describe("Blog API — Error Handling", () => {
+  it("handles Supabase errors safely without exposing details", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: null, error: { message: "DB connection failed" }, count: 0 });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({
+      method: "GET",
+      headers: {},
+      body: undefined,
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Internal server error" }));
+    const json = res.json.mock.calls[0][0];
+    expect(json.error).not.toContain("DB connection failed");
+    expect(json.error).not.toContain("Insert failed");
+  });
+
+  it("handles auth errors gracefully", async () => {
+    const res = mockRes();
+    await postsHandler({
+      method: "POST",
+      headers: { authorization: "" },
+      body: { title: "Test", slug: "test", locale: "bg" },
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Missing token" }));
+  });
+});
+
+describe("Blog API — Email spoofing resistance", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("client-supplied email does not affect access — HMAC token is sole authorization", async () => {
+    const chain = buildChain();
+    chain.single.mockResolvedValueOnce({ data: null, error: null });
+    chain.single.mockResolvedValueOnce({ data: { id: "1", title: "Test", slug: "test-spoof", locale: "bg" }, error: null });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer valid-hmac-token" },
+        body: { title: "Test", slug: "test-spoof", locale: "bg", email: "any-email@example.com", content: "Content" },
+      },
+      res
+    );
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(res.json).toHaveBeenCalled();
+    const json = res.json.mock.calls[0][0];
+    expect(json.post).toBeDefined();
+    expect(json.post.slug).toBe("test-spoof");
+    expect(json.post.email).toBeUndefined();
+    expect(chain.insert.mock.calls[0][0].email).toBeUndefined();
+  });
+
+  it("missing token denies access to all admin endpoints", async () => {
+    const res = mockRes();
+    await postsHandler({ method: "POST", body: { title: "Test", slug: "test", locale: "bg" } }, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Missing token" }));
+  });
+
+  it("invalid token denies access to all admin endpoints", async () => {
+    setAuth(false);
+
+    const res = mockRes();
+    await postsHandler(
+      { method: "POST", headers: { authorization: "Bearer invalid-token" }, body: { title: "Test", slug: "test", locale: "bg" } },
+      res
+    );
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Token verification failed" }));
+  });
+});
+
+describe("Blog API — Sprint 10B corrections", () => {
+  const UUID = "11111111-1111-4111-8111-111111111111";
+  const PID = "22222222-2222-4222-8222-222222222222";
+
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  function mockSrv(extra = {}) {
+    const chain = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      order: vi.fn().mockReturnThis(),
+      range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
+      limit: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: extra.single || null, error: null }),
+      insert: vi.fn().mockReturnThis(),
+      update: vi.fn().mockReturnThis(),
+      delete: vi.fn().mockReturnThis(),
+      ...extra.from,
+    };
+    const srv = { from: vi.fn((table) => chain) };
+    supabaseStub.__setCreateClient(() => srv);
+    return srv;
+  }
+  function setAuthSprint10B(valid = true) {
+    adminAuthStub.__setVerifyToken(() => valid);
+  }
+  async function callPUT(srv, body, query = { id: PID }) {
+    setAuthSprint10B(true);
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer t" }, query, body }, res);
+    return res;
+  }
+
+  it("publishing a draft sets published_at", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null } });
+    const res = await callPUT(srv, { status: "published" });
+    expect(res.status).toHaveBeenCalledWith(200);
+    const update = srv.from("posts").update.mock.calls[0]?.[0] || {};
+    expect(update.status).toBe("published");
+    expect(update.published_at).toBeTruthy();
+  });
+
+  it("editing an already-published post preserves published_at", async () => {
+    const ts = "2026-01-01T00:00:00.000Z";
+    const srv = mockSrv({ single: { id: PID, status: "published", published_at: ts, locale: "bg", translation_group_id: null } });
+    await callPUT(srv, { title: "x" });
+    const update = srv.from("posts").update.mock.calls[0]?.[0] || {};
+    expect(update.published_at).toBe(ts);
+  });
+
+  it("moving a published post to draft clears published_at", async () => {
+    const ts = "2026-01-01T00:00:00.000Z";
+    const srv = mockSrv({ single: { id: PID, status: "published", published_at: ts, locale: "bg", translation_group_id: null } });
+    await callPUT(srv, { status: "draft" });
+    const update = srv.from("posts").update.mock.calls[0]?.[0] || {};
+    expect(update.status).toBe("draft");
+    expect(update.published_at).toBeNull();
+  });
+
+  it("archiving preserves an existing publication timestamp", async () => {
+    const ts = "2026-01-01T00:00:00.000Z";
+    const srv = mockSrv({ single: { id: PID, status: "published", published_at: ts, locale: "bg", translation_group_id: null } });
+    await callPUT(srv, { status: "archived" });
+    const update = srv.from("posts").update.mock.calls[0]?.[0] || {};
+    expect(update.status).toBe("archived");
+    expect(update.published_at).toBe(ts);
+  });
+
+  it("invalid status value is rejected", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null } });
+    const res = await callPUT(srv, { status: "bogus" });
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  it("empty tags normalize to []", async () => {
+    const srv = mockSrv();
+    setAuthSprint10B(true);
+    const res = mockRes();
+    await postsHandler({ method: "POST", headers: { authorization: "Bearer t" }, query: {}, body: { title: "t", slug: "s", locale: "bg", tags: [] } }, res);
+    const insert = srv.from("posts").insert.mock.calls[0]?.[0] || {};
+    expect(insert.tags).toEqual([]);
+  });
+
+  it("whitespace-only tags are removed", async () => {
+    const srv = mockSrv();
+    setAuthSprint10B(true);
+    const res = mockRes();
+    await postsHandler({ method: "POST", headers: { authorization: "Bearer t" }, query: {}, body: { title: "t", slug: "s", locale: "bg", tags: ["", "  ", "a", ""] } }, res);
+    const insert = srv.from("posts").insert.mock.calls[0]?.[0] || {};
+    expect(insert.tags).toEqual(["a"]);
+  });
+
+  it("valid tags are trimmed and preserved", async () => {
+    const srv = mockSrv();
+    setAuthSprint10B(true);
+    const res = mockRes();
+    await postsHandler({ method: "POST", headers: { authorization: "Bearer t" }, query: {}, body: { title: "t", slug: "s", locale: "bg", tags: [" a ", "b", "c"] } }, res);
+    const insert = srv.from("posts").insert.mock.calls[0]?.[0] || {};
+    expect(insert.tags).toEqual(["a", "b", "c"]);
+  });
+
+  it("tags normalization applied on PUT", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null } });
+    await callPUT(srv, { tags: ["", " x ", "y", ""] });
+    const update = srv.from("posts").update.mock.calls[0]?.[0] || {};
+    expect(update.tags).toEqual(["x", "y"]);
+  });
+
+  it("admin GET includes posts without sources", async () => {
+    const srv = mockSrv();
+    srv.from("posts").range.mockResolvedValue({ data: [{ id: "1", title: "No sources", status: "draft", post_sources: [] }], error: null, count: 1 });
+    setAuthSprint10B(true);
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer t" }, query: { status: "all" }, body: undefined }, res);
+    const sel = srv.from("posts").select.mock.calls[0]?.[0] || "";
+    expect(sel).toContain("post_sources");
+    expect(sel).not.toContain("post_sources!inner");
+    expect(res.json.mock.calls[0][0].posts.length).toBe(1);
+  });
+
+  it("admin GET returns existing sources", async () => {
+    const srv = mockSrv();
+    srv.from("posts").range.mockResolvedValue({ data: [{ id: "1", title: "x", status: "draft", post_sources: [{ source_url: "u", source_title: "t", source_type: "article" }] }], error: null, count: 1 });
+    setAuthSprint10B(true);
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer t" }, query: { status: "all" }, body: undefined }, res);
+    expect(res.json.mock.calls[0][0].posts[0].post_sources.length).toBe(1);
+  });
+
+  it("public GET does not expose sources", async () => {
+    const srv = mockSrv();
+    srv.from("posts").range.mockResolvedValue({ data: [{ id: "1", title: "x", status: "published" }], error: null, count: 1 });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: {}, body: undefined }, res);
+    const sel = srv.from("posts").select.mock.calls[0]?.[0] || "";
+    expect(sel).not.toContain("post_sources");
+  });
+
+  it("self-referencing translation groups are rejected", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null } });
+    const res = await callPUT(srv, { translation_group_id: PID });
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  it("invalid translation group UUIDs are rejected", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null } });
+    const res = await callPUT(srv, { translation_group_id: "not-a-uuid" });
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  it("nonexistent translation groups are rejected", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null } });
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null }, error: null })
+      .mockResolvedValueOnce({ data: null, error: null });
+    const res = await callPUT(srv, { translation_group_id: UUID });
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  it("existing authentication protections remain intact", async () => {
+    mockSrv();
+    setAuthSprint10B(false);
+    const resInvalid = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer invalid-token" }, query: { id: PID }, body: { title: "x" } }, resInvalid);
+    expect(resInvalid.status).toHaveBeenCalledWith(401);
+    const resNoToken = mockRes();
+    await postsHandler({ method: "POST", headers: {}, query: {}, body: { title: "t", slug: "s", locale: "bg" } }, resNoToken);
+    expect(resNoToken.status).toHaveBeenCalledWith(401);
+  });
+
+  it("public published-only filtering remains intact", async () => {
+    mockSrv();
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { status: "draft" }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+});

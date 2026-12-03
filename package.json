@@ -6,8 +6,11 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
-    "test": "vitest",
-    "check:encoding": "node scripts/check-encoding.mjs"
+    "test": "vitest run --config vitest.node.config.mjs && node --test test/posts-hardening.node.test.cjs",
+    "test:watch": "vitest --config vitest.node.config.mjs",
+    "test:workers": "vitest run",
+    "check:encoding": "node scripts/check-encoding.mjs",
+    "check:publish": "node scripts/check-publish-flow.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.44.2",
