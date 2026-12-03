@@ -6,7 +6,8 @@
     "deploy": "wrangler deploy",
     "dev": "wrangler dev",
     "start": "wrangler dev",
-    "test": "vitest"
+    "test": "vitest",
+    "check:encoding": "node scripts/check-encoding.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.44.2",

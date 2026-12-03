@@ -1,9 +1,9 @@
-/* ==================================================ΓòÉ
+/* ==================================================═
    420 BEANS — style.css
    Pure CSS, no build tools required
-==================================================ΓòÉ */
+==================================================═ */
 
-/* ΓöÇΓöÇ VARIABLES ΓöÇΓöÇ */
+/* ── VARIABLES ── */
 :root {
   --cream: #F5F0E8;
   --ink:   #1A1512;
@@ -14,7 +14,7 @@
   --muted: rgba(26,21,18,0.7); /* legible secondary text on light surfaces */
 }
 
-/* ΓöÇΓöÇ RESET ΓöÇΓöÇ */
+/* ── RESET ── */
 *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
 html { scroll-behavior: smooth; overflow-x: hidden; }
 
@@ -39,7 +39,7 @@ body.has-custom-cursor { cursor: none; }
   body, body.has-custom-cursor { cursor: auto; }
 }
 
-/* ΓöÇΓöÇ CUSTOM CURSOR ΓöÇΓöÇ */
+/* ── CUSTOM CURSOR ── */
 .cursor {
   width: 12px; height: 12px;
   background: var(--ink);
@@ -60,7 +60,7 @@ body.has-custom-cursor .cursor { opacity: 1; }
 body.has-custom-cursor .cursor-ring { opacity: 0.4; }
 @media (pointer: coarse) { .cursor, .cursor-ring { display: none !important; } }
 
-/* ΓöÇΓöÇ CHECKOUT LOADER ΓöÇΓöÇ */
+/* ── CHECKOUT LOADER ── */
 .checkout-loader {
   position: fixed; inset: 0; z-index: 10000;
   background: rgba(26,21,18,0.92);
@@ -90,7 +90,7 @@ body.has-custom-cursor .cursor-ring { opacity: 0.4; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ΓöÇΓöÇ ERROR BANNER ΓöÇΓöÇ */
+/* ── ERROR BANNER ── */
 .error-banner {
   position: fixed; top: 0; left: 0; right: 0; z-index: 9000;
   background: #7A1A1A; color: #fff;
@@ -106,7 +106,7 @@ body.has-custom-cursor .cursor-ring { opacity: 0.4; }
 }
 .error-close:hover { opacity: 1; }
 
-/* ΓöÇΓöÇ NAV ΓöÇΓöÇ */
+/* ── NAV ── */
 nav {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100;
   display: flex; align-items: center; justify-content: space-between;
@@ -174,7 +174,7 @@ nav.scrolled {
 }
 .cart-badge.visible { opacity: 1; transform: scale(1); }
 
-/* ΓöÇΓöÇ BUTTONS ΓöÇΓöÇ */
+/* ── BUTTONS ── */
 .btn-primary {
   background: var(--ink); color: var(--cream);
   border: none; padding: 16px 40px;
@@ -194,9 +194,9 @@ nav.scrolled {
   text-decoration: none;
 }
 .btn-ghost:hover { color: var(--ink); }
-.btn-ghost::after { content: 'ΓåÆ'; font-size: 0.9rem; }
+.btn-ghost::after { content: '→'; font-size: 0.9rem; }
 
-/* ΓöÇΓöÇ HERO ΓöÇΓöÇ */
+/* ── HERO ── */
 .hero {
   min-height: 100vh;
   display: grid; grid-template-columns: 1fr 1fr;
@@ -286,7 +286,7 @@ nav.scrolled {
   50%      { transform: scaleY(0.4); opacity: 1; }
 }
 
-/* ΓöÇΓöÇ MARQUEE ΓöÇΓöÇ */
+/* ── MARQUEE ── */
 .marquee-wrap {
   background: var(--ink); overflow: hidden; padding: 18px 0;
   border-top: 1px solid rgba(255,255,255,0.06);
@@ -305,7 +305,7 @@ nav.scrolled {
 .marquee-dot { color: var(--warm); padding: 0 8px; flex-shrink: 0; }
 @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 
-/* ΓöÇΓöÇ SECTION COMMON ΓöÇΓöÇ */
+/* ── SECTION COMMON ── */
 .section-label {
   font-family: 'DM Mono', monospace;
   font-size: 0.85rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
@@ -313,7 +313,7 @@ nav.scrolled {
 }
 .section-label::before { content: ''; display: inline-block; width: 30px; height: 1px; background: var(--ash); }
 
-/* ΓöÇΓöÇ INTRO / ABOUT ΓöÇΓöÇ */
+/* ── INTRO / ABOUT ── */
 .intro {
   display: grid; grid-template-columns: 1fr 1fr;
   padding: 120px 48px; border-bottom: 1px solid rgba(26,21,18,0.1);
@@ -354,7 +354,7 @@ nav.scrolled {
 }
 .stat-box:nth-child(4) .stat-label { color: var(--ink); }
 
-/* ΓöÇΓöÇ PROCESS TAG + ROAST BAR ΓöÇΓöÇ */
+/* ── PROCESS TAG + ROAST BAR ── */
 .product-process {
   font-family: 'DM Mono', monospace;
   font-size: 0.85rem; letter-spacing: 0.14em; text-transform: uppercase;
@@ -371,7 +371,7 @@ nav.scrolled {
   height: 100%; background: var(--warm); border-radius: 2px;
 }
 
-/* ΓöÇΓöÇ MERCH CARDS ΓöÇΓöÇ */
+/* ── MERCH CARDS ── */
 .merch-tshirt  { background: linear-gradient(160deg, #1A1512 0%, #2C1810 100%) !important; }
 .merch-filter  { background: linear-gradient(160deg, #1C1A14 0%, #2A2418 100%) !important; }
 .merch-papers  { background: linear-gradient(160deg, #141A12 0%, #1E2A1A 100%) !important; }
@@ -404,10 +404,10 @@ nav.scrolled {
   color: var(--warm);
 }
 
-/* ΓöÇΓöÇ FILTER HIDE ΓöÇΓöÇ */
+/* ── FILTER HIDE ── */
 .product-card.hidden { display: none; }
 
-/* ΓöÇΓöÇ PRODUCTS ΓöÇΓöÇ */
+/* ── PRODUCTS ── */
 .products { padding: 120px 48px; }
 .products-header {
   display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 80px;
@@ -484,7 +484,7 @@ nav.scrolled {
 }
 .badge-dark { background: var(--ink) !important; color: var(--cream) !important; }
 
-/* ΓöÇΓöÇ FEATURE STRIP ΓöÇΓöÇ */
+/* ── FEATURE STRIP ── */
 .feature-strip {
   background: var(--ink); display: grid; grid-template-columns: repeat(4, 1fr);
   border-top: 1px solid rgba(255,255,255,0.06);
@@ -495,7 +495,7 @@ nav.scrolled {
 .feature-title { font-family: 'Playfair Display', serif; font-size: 1rem; font-weight: 700; color: var(--cream); margin-bottom: 12px; }
 .feature-desc { font-size: 0.9rem; color: rgba(255,255,255,0.55); line-height: 1.65; }
 
-/* ΓöÇΓöÇ PROCESS ΓöÇΓöÇ */
+/* ── PROCESS ── */
 .process { padding: 140px 48px; }
 .process-header { display: grid; grid-template-columns: 1fr 1fr; gap: 80px; margin-bottom: 100px; align-items: end; }
 .process-title {
@@ -511,7 +511,7 @@ nav.scrolled {
 .step-title { font-family: 'Playfair Display', serif; font-size: 1.2rem; font-weight: 700; margin-bottom: 16px; }
 .step-desc { font-size: 0.9rem; color: var(--muted); line-height: 1.7; }
 
-/* ΓöÇΓöÇ SUBSCRIPTION ΓöÇΓöÇ */
+/* ── SUBSCRIPTION ── */
 .subscription { background: var(--ink); display: grid; grid-template-columns: 1fr 1fr; min-height: 70vh; }
 .sub-left { padding: 100px 60px; display: flex; flex-direction: column; justify-content: center; border-right: 1px solid rgba(255,255,255,0.06); min-width: 0; overflow: hidden; }
 .sub-label { font-family: 'DM Mono', monospace; font-size: 0.85rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--warm); margin-bottom: 32px; display: flex; align-items: center; gap: 16px; }
@@ -563,7 +563,7 @@ nav.scrolled {
 .cup-top { position: absolute; top: 0; left: 0; right: 0; height: 14px; background: rgba(255,255,255,0.15); border-radius: 4px 4px 0 0; }
 .cup-liquid { position: absolute; top: 14px; left: 4px; right: 4px; height: 20px; background: rgba(40,20,10,0.6); border-radius: 0 0 2px 2px; }
 
-/* ΓöÇΓöÇ TESTIMONIALS ΓöÇΓöÇ */
+/* ── TESTIMONIALS ── */
 .testimonials { padding: 120px 48px; border-bottom: 1px solid rgba(26,21,18,0.1); }
 .testimonial-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; background: rgba(26,21,18,0.08); }
 .testimonial-card { background: var(--cream); padding: 48px 40px; }
@@ -573,7 +573,7 @@ nav.scrolled {
 .testimonial-author { font-family: 'DM Mono', monospace; font-size: 0.82rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
 .star-row { color: var(--rust); font-size: 0.85rem; letter-spacing: 4px; margin-bottom: 20px; display: block; }
 
-/* ΓöÇΓöÇ FOOTER ΓöÇΓöÇ */
+/* ── FOOTER ── */
 footer { background: var(--ink); padding: 80px 48px 40px; }
 .footer-top { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 60px; padding-bottom: 60px; border-bottom: 1px solid rgba(255,255,255,0.06); margin-bottom: 40px; }
 .footer-brand { font-family: 'Playfair Display', serif; font-size: 2rem; font-weight: 900; color: var(--cream); letter-spacing: 0.06em; margin-bottom: 20px; }
@@ -589,7 +589,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
 .footer-social a { font-family: 'DM Mono', monospace; font-size: 0.85rem; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(255,255,255,0.55); text-decoration: none; transition: color 0.2s; }
 .footer-social a:hover { color: var(--warm); }
 
-/* ΓöÇΓöÇ CART DRAWER ΓöÇΓöÇ */
+/* ── CART DRAWER ── */
 .cart-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; width: 100%; max-width: 420px;
   background: var(--cream); z-index: 200;
@@ -634,7 +634,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
   z-index: 150; opacity: 0; pointer-events: none; transition: opacity 0.3s;
 }
 
-/* ΓöÇΓöÇ CHAT LAUNCHER ΓöÇΓöÇ */
+/* ── CHAT LAUNCHER ── */
 .chat-launcher {
   position: fixed; bottom: 28px; right: 28px; z-index: 210;
   width: 58px; height: 58px; border-radius: 50%;
@@ -650,7 +650,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
   border-radius: 50%; background: var(--warm); border: 2px solid var(--cream);
 }
 
-/* ΓöÇΓöÇ CHAT DRAWER ΓöÇΓöÇ */
+/* ── CHAT DRAWER ── */
 .chat-drawer {
   position: fixed; bottom: 28px; right: 28px; z-index: 210;
   width: 380px; max-width: calc(100vw - 40px);
@@ -734,7 +734,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
 }
 .toast.show { transform: translateX(-50%) translateY(0); }
 
-/* ΓöÇΓöÇ ANIMATIONS ΓöÇΓöÇ */
+/* ── ANIMATIONS ── */
 .text-warm { font-style: italic; color: var(--warm); }
 @keyframes fadeUp  { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fadeIn  { from { opacity: 0; } to { opacity: 1; } }
@@ -747,7 +747,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
 .reveal-delay-2 { transition-delay: 0.2s; }
 .reveal-delay-3 { transition-delay: 0.3s; }
 
-/* ΓöÇΓöÇ SUCCESS / CANCEL PAGES ΓöÇΓöÇ */
+/* ── SUCCESS / CANCEL PAGES ── */
 .page-simple {
   min-height: 100vh; display: flex; flex-direction: column;
   background: var(--cream);
@@ -791,7 +791,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
 .page-footer { padding: 32px 48px; text-align: center; border-top: 1px solid rgba(26,21,18,0.08); }
 .page-footer p { font-size: 0.85rem; color: var(--muted); letter-spacing: 0.06em; }
 
-/* ΓöÇΓöÇ MOBILE ΓöÇΓöÇ */
+/* ── MOBILE ── */
 @media (max-width: 900px) {
   nav { padding: 18px 20px; }
   .nav-links { display: none; }
@@ -824,7 +824,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
   .nav-cart { letter-spacing: 0.1em; }
 }
 
-/* ΓöÇΓöÇ WEIGHT SELECTOR ΓöÇΓöÇ */
+/* ── WEIGHT SELECTOR ── */
 .weight-selector {
   display: flex;
   gap: 6px;
@@ -854,7 +854,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
   font-weight: 600;
 }
 
-/* ΓöÇΓöÇ SHIPPING BANNER ΓöÇΓöÇ */
+/* ── SHIPPING BANNER ── */
 #shipping-banner {
   display: none;
   text-align: center;
