@@ -295,6 +295,29 @@
     .order-items { font-size: 12px; color: var(--muted); line-height: 1.5; }
     .status-select { padding: 6px 8px; font-size: 12px; width: auto; }
 
+    /* BLOG */
+    .section-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .blog-filter { width: auto; padding: 6px 8px; font-size: 12px; }
+    .lang-tabs { display: inline-flex; gap: 4px; }
+    .lang-tab {
+      padding: 8px 14px; border-radius: var(--radius); border: 1px solid var(--border);
+      background: none; color: var(--muted); cursor: pointer; font-family: var(--font); font-size: 13px; font-weight: 500;
+    }
+    .lang-tab:hover { color: var(--text); }
+    .lang-tab.active { background: rgba(200, 240, 74, 0.12); color: var(--accent); border-color: var(--accent-dim); }
+    .lang-tab:disabled { opacity: 0.5; cursor: not-allowed; }
+    .post-title-cell { font-weight: 500; max-width: 420px; }
+    .post-slug { font-family: monospace; font-size: 11px; color: var(--muted); margin-top: 4px; word-break: break-all; }
+    .status-badge {
+      display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: 0.5px;
+      text-transform: uppercase; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border);
+    }
+    .status-badge.draft { color: var(--warn); border-color: var(--warn); }
+    .status-badge.published { color: var(--accent); border-color: var(--accent); }
+    .status-badge.archived { color: var(--muted); }
+    .post-content-input { min-height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.6; }
+    .preview-frame { width: 100%; height: 60vh; min-height: 320px; border: 1px solid var(--border); border-radius: 6px; background: #fff; }
+
     /* TOAST */
     #toast {
       position: fixed; bottom: 24px; right: 24px; background: var(--surface); border: 1px solid var(--border);
@@ -344,6 +367,7 @@
       <button class="tab" data-tab="texts">Текстове</button>
       <button class="tab" data-tab="settings">Настройки</button>
       <button class="tab" data-tab="orders">Поръчки</button>
+      <button class="tab" data-tab="blog">Блог</button>
     </div>
     <button class="btn btn-secondary btn-sm" onclick="logout()">Изход</button>
   </div>
@@ -396,6 +420,33 @@
         <button class="btn btn-secondary btn-sm" onclick="loadOrders()">↻ Обнови</button>
       </div>
       <div id="orders-container"><div class="loading"><span class="spinner"></span> Зареждане...</div></div>
+    </div>
+
+    <!-- BLOG -->
+    <div class="tab-panel" id="panel-blog">
+      <div class="section-header">
+        <div>
+          <div class="section-title">Блог</div>
+          <div class="section-sub">Статии на български и английски. Новите записи са чернови и не се показват на сайта, докато не ги публикуваш ръчно.</div>
+        </div>
+        <div class="section-actions">
+          <select class="form-select blog-filter" id="blog-status-filter" onchange="loadBlog()" aria-label="Филтър по статус">
+            <option value="all">Всички</option>
+            <option value="draft">Чернови</option>
+            <option value="published">Публикувани</option>
+            <option value="archived">Архивирани</option>
+          </select>
+          <select class="form-select blog-filter" id="blog-locale-filter" onchange="loadBlog()" aria-label="Филтър по език">
+            <option value="all">Всички езици</option>
+            <option value="bg">Български</option>
+            <option value="en">English</option>
+          </select>
+          <button class="btn btn-secondary btn-sm" onclick="loadBlog()">↻ Обнови</button>
+          <button class="btn btn-primary btn-sm" onclick="openPostModal()">+ Нов пост</button>
+        </div>
+      </div>
+      <div id="blog-notice"></div>
+      <div id="blog-container"><div class="loading"><span class="spinner"></span> Зареждане...</div></div>
     </div>
   </main>
 </div>
@@ -553,6 +604,104 @@
   </div>
 </div>
 
+<!-- POST EDITOR MODAL -->
+<div class="modal-overlay" id="post-modal">
+  <div class="modal" style="width:780px">
+    <div class="modal-header">
+      <div class="modal-title" id="post-modal-title">Нов пост</div>
+      <button class="modal-close" onclick="closePostModal()" aria-label="Затвори">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-divider">Основно</div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" id="p-locale-label">Език</label>
+          <div class="lang-tabs" id="p-locale-tabs" role="tablist" aria-label="Език">
+            <button type="button" class="lang-tab active" data-locale="bg" onclick="setPostLocale('bg')">Български</button>
+            <button type="button" class="lang-tab" data-locale="en" onclick="setPostLocale('en')">English</button>
+          </div>
+          <input type="hidden" id="p-locale" value="bg">
+          <div class="form-hint" id="p-locale-hint">Езикът се заключва след създаването, за да не се разместват преводите.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Статус</label>
+          <div><span class="status-badge draft" id="p-status">Чернова</span></div>
+          <div class="form-hint">Публикуването става само ръчно от списъка.</div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-title">Заглавие *</label>
+        <input class="form-input" id="p-title" maxlength="200" placeholder="Как се прави студено кафе у дома" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-slug">Адрес (slug) *</label>
+        <div style="display:flex;gap:8px">
+          <input class="form-input" id="p-slug" maxlength="120" placeholder="kak-se-pravi-studen-kafe" />
+          <button type="button" class="btn btn-secondary btn-sm" onclick="autoSlug()">От заглавието</button>
+        </div>
+        <div class="form-hint">Малки латински букви, цифри и тирета. Трябва да е уникален за езика.</div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-excerpt">Кратко описание</label>
+        <textarea class="form-textarea" id="p-excerpt" maxlength="500" rows="2" placeholder="Едно-две изречения за списъка и социалните мрежи."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-content">Съдържание (HTML или Markdown)</label>
+        <textarea class="form-textarea post-content-input" id="p-content" placeholder="<p>Текст на статията...</p>"></textarea>
+        <div class="form-hint">Позволени са само безопасни тагове. Сървърът изчиства всичко останало.</div>
+      </div>
+
+      <div class="form-divider">Мета</div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="p-cover">Снимка (URL)</label>
+          <input class="form-input" id="p-cover" maxlength="1000" placeholder="https://..." />
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="p-tags">Тагове</label>
+          <input class="form-input" id="p-tags" placeholder="кафе, рецепти, студено" />
+          <div class="form-hint">Разделени със запетая.</div>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-seo-title">SEO заглавие</label>
+        <input class="form-input" id="p-seo-title" maxlength="120" placeholder="До 60 знака за най-добър резултат" />
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-seo-desc">SEO описание</label>
+        <textarea class="form-textarea" id="p-seo-desc" maxlength="300" rows="2" placeholder="До 160 знака."></textarea>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="p-translation-group">Група преводи (UUID, по избор)</label>
+        <input class="form-input" id="p-translation-group" placeholder="11111111-1111-1111-1111-111111111111" />
+        <div class="form-hint">Свързва българската и английската версия. Остави празно за самостоятелен пост.</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="openPostPreview()">Преглед</button>
+      <button class="btn btn-secondary" onclick="closePostModal()">Откажи</button>
+      <button class="btn btn-primary" id="save-post-btn" onclick="savePost()">Запази чернова</button>
+    </div>
+  </div>
+</div>
+
+<!-- POST PREVIEW MODAL -->
+<div class="modal-overlay" id="post-preview-modal">
+  <div class="modal" style="width:860px">
+    <div class="modal-header">
+      <div class="modal-title">Преглед на статията</div>
+      <button class="modal-close" onclick="closePostPreview()" aria-label="Затвори">×</button>
+    </div>
+    <div class="modal-body">
+      <iframe class="preview-frame" id="post-preview-frame" title="Преглед на статията" sandbox="" referrerpolicy="no-referrer"></iframe>
+      <div class="form-hint">Локален преглед без скриптове. Публичният вид зависи от темата на сайта.</div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closePostPreview()">Затвори</button>
+    </div>
+  </div>
+</div>
+
 <!-- TOAST -->
 <div id="toast"></div>
 
@@ -611,7 +760,7 @@ alter table site_content enable row level security;`;
   let editingId = null;
   let deleteId = null;
   let pendingImage = null;     // { data, contentType, previewUrl }
-  let loaded = { products: false, texts: false, settings: false, orders: false };
+  let loaded = { products: false, texts: false, settings: false, orders: false, blog: false };
 
   // ── api ───────────────────────────────────────────────
   async function api(action, payload = {}) {
@@ -679,7 +828,7 @@ alter table site_content enable row level security;`;
   function showAdmin() {
     $id('login-screen').style.display = 'none';
     $id('admin-screen').style.display = 'block';
-    loaded = { products: false, texts: false, settings: false, orders: false };
+    loaded = { products: false, texts: false, settings: false, orders: false, blog: false };
     showTab('products');
   }
 
@@ -693,6 +842,7 @@ alter table site_content enable row level security;`;
     if (name === 'texts' && !loaded.texts) initTexts();
     if (name === 'settings' && !loaded.settings) initSettings();
     if (name === 'orders' && !loaded.orders) loadOrders();
+    if (name === 'blog' && !loaded.blog) loadBlog();
   }
 
   $id('tabs').addEventListener('click', e => {
@@ -1378,10 +1528,369 @@ alter table site_content enable row level security;`;
     }
   }
 
+  // ═══════════════════════════════════════════════════════
+  // BLOG
+  // ═══════════════════════════════════════════════════════
+  const POST_STATUS_LABELS = { draft: 'Чернова', published: 'Публикувана', archived: 'Архивирана' };
+  let posts = [];
+  let editingPostId = null;
+  let postDirty = false;
+
+  // Blog posts use their own API and the same Bearer token as the admin panel.
+  async function postsApi(method = 'GET', { query = {}, body } = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(query).forEach(([k, v]) => {
+      if (v !== undefined && v !== null && v !== '') qs.set(k, v);
+    });
+    const url = '/api/posts' + (qs.toString() ? '?' + qs.toString() : '');
+    const opts = { method, headers: { 'Authorization': 'Bearer ' + token } };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(url, opts);
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    if (res.status === 401) {
+      logout(true);
+      throw new Error(data.error || 'Сесията е изтекла');
+    }
+    if (!res.ok) {
+      const err = new Error(data.error || ('Грешка ' + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  async function loadBlog() {
+    const container = $id('blog-container');
+    const notice = $id('blog-notice');
+    notice.innerHTML = '';
+    container.innerHTML = '<div class="loading"><span class="spinner"></span> Зареждане...</div>';
+    try {
+      const status = $id('blog-status-filter').value || 'all';
+      const localeEl = $id('blog-locale-filter');
+      const locale = localeEl ? localeEl.value : 'all';
+      const data = await postsApi('GET', { query: { status, limit: 100, locale: locale !== 'all' ? locale : undefined } });
+      posts = data.posts || [];
+      loaded.blog = true;
+      renderBlog();
+    } catch (e) {
+      if (e.status === 500 || e.status === 404) {
+        notice.innerHTML = `
+          <div class="notice">
+            <strong>Блогът още не е активиран в базата.</strong>
+            Сървърът не намери таблицата <code>posts</code>. Схемата в
+            <code>docs/schema-proposal-blog-cms.sql</code> е само предложение и не се прилага автоматично.
+            До тогава четенето и записването на статии няма да работят.
+          </div>`;
+        container.innerHTML = '<div class="empty-state"><div class="icon">📝</div><p>Няма връзка с таблицата за статии.</p></div>';
+      } else {
+        container.innerHTML = `<div class="empty-state"><div class="icon">⚠️</div><p>Грешка при зареждане: ${esc(e.message)}</p></div>`;
+      }
+    }
+  }
+
+  function renderBlog() {
+    const container = $id('blog-container');
+    if (!posts.length) {
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="icon">📝</div>
+          <p>Няма статии за този филтър</p>
+          <button class="btn btn-primary btn-sm" onclick="openPostModal()">+ Създай първата чернова</button>
+        </div>`;
+      return;
+    }
+    container.innerHTML = `
+      <div class="table-wrap">
+      <table class="products-table">
+        <thead>
+          <tr><th>Заглавие</th><th>Език</th><th>Статус</th><th>Обновена</th><th>Действия</th></tr>
+        </thead>
+        <tbody>
+          ${posts.map(p => {
+            const status = p.status || 'draft';
+            const when = p.published_at || p.created_at;
+            const publishLabel = status === 'published' ? 'Върни в чернова' : 'Публикувай';
+            return `
+            <tr>
+              <td>
+                <div class="post-title-cell">${esc(p.title || '(без заглавие)')}</div>
+                <div class="post-slug">/${esc(p.locale || 'bg')}/${esc(p.slug || '')}</div>
+              </td>
+              <td><span class="tag">${p.locale === 'en' ? 'EN' : 'BG'}</span></td>
+              <td><span class="status-badge ${esc(status)}">${esc(POST_STATUS_LABELS[status] || status)}</span></td>
+              <td class="muted" style="white-space:nowrap">${when ? esc(new Date(when).toLocaleDateString('bg-BG')) : '—'}</td>
+              <td>
+                <div class="td-actions">
+                  <button class="btn btn-secondary btn-sm" data-id="${esc(p.id)}" onclick="openPostModal(this.dataset.id)">✏️ Редактирай</button>
+                  <button class="btn ${status === 'published' ? 'btn-secondary' : 'btn-primary'} btn-sm" data-id="${esc(p.id)}" data-status="${esc(status)}" onclick="togglePostStatus(this.dataset.id)">${publishLabel}</button>
+                </div>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+      </div>`;
+  }
+
+  function resetPostForm() {
+    setPostLocale('bg');
+    setLocaleLocked(false);
+    $id('p-title').value = '';
+    $id('p-slug').value = '';
+    $id('p-excerpt').value = '';
+    $id('p-content').value = '';
+    $id('p-cover').value = '';
+    $id('p-tags').value = '';
+    $id('p-seo-title').value = '';
+    $id('p-seo-desc').value = '';
+    $id('p-translation-group').value = '';
+    setPostStatusLabel('draft');
+  }
+
+  function setPostLocale(locale) {
+    const loc = locale === 'en' ? 'en' : 'bg';
+    $id('p-locale').value = loc;
+    document.querySelectorAll('#p-locale-tabs .lang-tab').forEach(b => b.classList.toggle('active', b.dataset.locale === loc));
+    postDirty = true;
+  }
+
+  function setLocaleLocked(locked) {
+    document.querySelectorAll('#p-locale-tabs .lang-tab').forEach(b => { b.disabled = locked; });
+  }
+
+  function setPostStatusLabel(status) {
+    const el = $id('p-status');
+    const s = POST_STATUS_LABELS[status] ? status : 'draft';
+    el.className = 'status-badge ' + s;
+    el.textContent = POST_STATUS_LABELS[s];
+  }
+
+  function fillPostForm(p) {
+    setPostLocale(p.locale === 'en' ? 'en' : 'bg');
+    $id('p-title').value = p.title || '';
+    $id('p-slug').value = p.slug || '';
+    $id('p-excerpt').value = p.excerpt || '';
+    $id('p-content').value = p.content || '';
+    $id('p-cover').value = p.cover_image_url || '';
+    $id('p-tags').value = Array.isArray(p.tags) ? p.tags.join(', ') : (p.tags || '');
+    $id('p-seo-title').value = p.seo_title || '';
+    $id('p-seo-desc').value = p.seo_description || '';
+    $id('p-translation-group').value = p.translation_group_id || '';
+    setPostStatusLabel(p.status || 'draft');
+  }
+
+  async function openPostModal(id) {
+    resetPostForm();
+    editingPostId = null;
+    $id('post-modal-title').textContent = 'Нов пост';
+    setLocaleLocked(false);
+    $id('p-locale-hint').textContent = 'Езикът се заключва след създаването, за да не се разместват преводите.';
+    $id('save-post-btn').textContent = 'Запази чернова';
+
+    if (id) {
+      try {
+        const data = await postsApi('GET', { query: { id } });
+        const post = (data.posts || [])[0];
+        if (!post) { toast('Постът не е намерен', 'error'); return; }
+        editingPostId = post.id;
+        $id('post-modal-title').textContent = 'Редактирай пост';
+        setLocaleLocked(true);
+        $id('p-locale-hint').textContent = 'Езикът не се променя при редакция.';
+        $id('save-post-btn').textContent = 'Запази промените';
+        fillPostForm(post);
+      } catch (e) {
+        toast('Грешка при зареждане: ' + e.message, 'error');
+        return;
+      }
+    }
+    $id('post-modal').classList.add('open');
+    postDirty = false;
+  }
+
+  function closePostModal(force) {
+    if (!force && postDirty) {
+      if (!window.confirm('Има незапазени промени. Сигурен ли си, че искаш да затвориш без да ги запазиш?')) return;
+    }
+    $id('post-modal').classList.remove('open');
+    editingPostId = null;
+    postDirty = false;
+  }
+
+  const BG_TRANSLIT = {
+    'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y',
+    'к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u',
+    'ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sht','ъ':'a','ь':'','ю':'yu','я':'ya'
+  };
+
+  function slugify(value) {
+    return String(value || '')
+      .toLowerCase()
+      .split('').map(ch => BG_TRANSLIT[ch] !== undefined ? BG_TRANSLIT[ch] : ch).join('')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 120);
+  }
+
+  function autoSlug() {
+    const fromTitle = slugify($id('p-title').value);
+    if (!fromTitle) { toast('Първо въведи заглавие', 'warn'); return; }
+    $id('p-slug').value = fromTitle;
+    postDirty = true;
+  }
+
+  function parseTags(value) {
+    return String(value || '')
+      .split(/[,\n]/)
+      .map(t => t.trim())
+      .filter(Boolean);
+  }
+
+  async function savePost() {
+    const title = $id('p-title').value.trim();
+    const locale = $id('p-locale').value;
+    const slug = $id('p-slug').value.trim() || slugify(title);
+
+    if (!title) { toast('Въведи заглавие', 'error'); return; }
+    if (!slug) { toast('Въведи адрес (slug) или го генерирай от заглавието', 'error'); return; }
+
+    const payload = {
+      title,
+      slug,
+      locale,
+      excerpt: $id('p-excerpt').value.trim(),
+      content: $id('p-content').value,
+      cover_image_url: $id('p-cover').value.trim(),
+      tags: parseTags($id('p-tags').value),
+      seo_title: $id('p-seo-title').value.trim(),
+      seo_description: $id('p-seo-desc').value.trim(),
+      translation_group_id: $id('p-translation-group').value.trim()
+    };
+
+    const btn = $id('save-post-btn');
+    const wasEditing = Boolean(editingPostId);
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span> Запазване...';
+
+    try {
+      if (editingPostId) {
+        // No status in the payload: editing never publishes or unpublishes by accident.
+        await postsApi('PUT', { query: { id: editingPostId }, body: payload });
+        toast('Промените са запазени ✓', 'success');
+      } else {
+        payload.status = 'draft'; // AI/human drafts only; publishing is a separate action.
+        await postsApi('POST', { body: payload });
+        toast('Черновата е създадена ✓', 'success');
+      }
+      closePostModal(true);
+      loaded.blog = false;
+      await loadBlog();
+    } catch (e) {
+      if (e.status === 409) {
+        toast('Този адрес вече се използва за друг пост на същия език.', 'error');
+      } else {
+        toast('Грешка: ' + e.message, 'error');
+      }
+    } finally {
+      btn.disabled = false;
+      btn.textContent = wasEditing ? 'Запази промените' : 'Запази чернова';
+    }
+  }
+
+  async function togglePostStatus(id) {
+    const post = posts.find(p => String(p.id) === String(id));
+    if (!post) return;
+    const next = post.status === 'published' ? 'draft' : 'published';
+    const question = next === 'published'
+      ? `Публикувай „${post.title}“? Ще се появи на сайта веднага.`
+      : `Върни „${post.title}“ в чернова? Ще изчезне от сайта.`;
+    if (!window.confirm(question)) return;
+    try {
+      await postsApi('PUT', { query: { id: post.id }, body: { status: next } });
+      toast(next === 'published' ? 'Публикувана ✓' : 'Върната в чернова ✓', 'success');
+      loaded.blog = false;
+      await loadBlog();
+    } catch (e) {
+      toast('Грешка: ' + e.message, 'error');
+    }
+  }
+
+  function buildPreviewDoc() {
+    const locale = $id('p-locale').value === 'en' ? 'en' : 'bg';
+    const title = $id('p-title').value.trim() || 'Без заглавие';
+    const excerpt = $id('p-excerpt').value.trim();
+    const content = $id('p-content').value;
+    const cover = $id('p-cover').value.trim();
+    const safeCover = isSafePreviewUrl(cover) ? cover : '';
+    return `<!DOCTYPE html>
+<html lang="${locale}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; style-src 'unsafe-inline'">
+<title>${esc(title)}</title>
+      <style>
+body{font-family:Georgia,'Times New Roman',serif;max-width:720px;margin:32px auto;padding:0 20px;color:#1c1a17;line-height:1.7}
+h1{line-height:1.25;margin-bottom:.4em}
+.excerpt{color:#555;font-size:1.1em;font-style:italic}
+img{max-width:100%;height:auto;border-radius:6px}
+.cover{width:100%;max-height:320px;object-fit:cover;margin:16px 0}
+a{color:#8a5a2b}
+blockquote{border-left:3px solid #c8a97a;margin-left:0;padding-left:16px;color:#555}
+code,pre{background:#f5f0e8;border-radius:4px;padding:2px 4px;font-size:.9em}
+</style>
+</head>
+<body>
+<h1>${esc(title)}</h1>
+${excerpt ? `<p class="excerpt">${esc(excerpt)}</p>` : ''}
+${safeCover ? `<img class="cover" src="${esc(safeCover)}" alt="">` : ''}
+<article>${cleanPreviewContent(content)}</article>
+</body>
+</html>`;
+  }
+
+  function isSafePreviewUrl(url) {
+    const v = String(url || '').trim().toLowerCase();
+    if (!v) return false;
+    if (v.startsWith('javascript:') || v.startsWith('vbscript:')) return false;
+    return v.startsWith('https://') || v.startsWith('http://') || v.startsWith('/') || v.startsWith('data:image/');
+  }
+
+  // Conservative client-side cleanup for the local preview. The sandboxed
+  // iframe + CSP already block scripts; this removes obvious active content.
+  // Server-side sanitizeRichContent() remains the source of truth on save.
+  function cleanPreviewContent(html) {
+    return String(html || '')
+      .replace(/<\s*(script|style|iframe|object|embed|link|meta|form|input|button|textarea|select|svg|math)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
+      .replace(/<\s*(script|style|iframe|object|embed|link|meta|form|input|button|textarea|select|svg|math)\b[^>]*\/?>/gi, '')
+      .replace(/\son[a-z-]+\s*=\s*"[^"]*"/gi, '')
+      .replace(/\son[a-z-]+\s*=\s*'[^']*'/gi, '')
+      .replace(/\son[a-z-]+\s*=\s*[^\s>]+/gi, '')
+      .replace(/(href|src)\s*=\s*(["'])\s*(javascript:|vbscript:|data:(?!image\/))[^"']*\2/gi, '$1=$2#$2');
+  }
+
+  function openPostPreview() {
+    $id('post-preview-frame').srcdoc = buildPreviewDoc();
+    $id('post-preview-modal').classList.add('open');
+  }
+
+  function closePostPreview() {
+    $id('post-preview-modal').classList.remove('open');
+    $id('post-preview-frame').srcdoc = '';
+  }
+
   // Esc затваря прозорците
   document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { closeModal(); closeDeleteModal(); }
+    if (e.key === 'Escape') { closeModal(); closeDeleteModal(); closePostModal(); closePostPreview(); }
   });
+
+  // Unsaved-changes tracking inside the post editor.
+  const postModalEl = $id('post-modal');
+  if (postModalEl) {
+    postModalEl.addEventListener('input', () => { postDirty = true; }, true);
+  }
 </script>
 </body>
 </html>

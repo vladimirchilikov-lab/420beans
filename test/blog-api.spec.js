@@ -83,6 +83,90 @@ describe("Blog API — Public GET", () => {
   });
 });
 
+describe("Blog API — Single Post GET (body included)", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  it("public list GET keeps body out of the projection", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [], error: null, count: 0 });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, body: undefined }, res);
+
+    const sel = chain.select.mock.calls[0]?.[0] || "";
+    expect(sel).not.toContain("content");
+    expect(sel).not.toContain("excerpt");
+  });
+
+  it("public slug GET includes excerpt/content and filters by slug", async () => {
+    const post = { id: VALID_POST_ID, title: "Post", locale: "bg", status: "published", slug: "slug-post", excerpt: "e", content: "<p>body</p>" };
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [post], error: null, count: 1 });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { slug: "slug-post" }, body: undefined }, res);
+
+    expect(chain.select.mock.calls[0][0]).toContain("content");
+    expect(chain.select.mock.calls[0][0]).toContain("excerpt");
+    expect(chain.eq).toHaveBeenCalledWith("slug", "slug-post");
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0].posts[0].content).toBe("<p>body</p>");
+  });
+
+  it("admin id GET includes body and filters by id", async () => {
+    const post = { id: VALID_POST_ID, title: "Draft", locale: "bg", status: "draft", slug: "x", excerpt: "e", content: "<p>d</p>" };
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [post], error: null, count: 1 });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer t" }, query: { id: VALID_POST_ID }, body: undefined }, res);
+
+    expect(chain.select.mock.calls[0][0]).toContain("content");
+    expect(chain.eq).toHaveBeenCalledWith("id", VALID_POST_ID);
+    expect(chain.eq).not.toHaveBeenCalledWith("status", "published");
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0].posts[0].content).toBe("<p>d</p>");
+  });
+
+  it("public id GET still restricts to published posts", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [], error: null, count: 0 });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { id: VALID_POST_ID }, body: undefined }, res);
+
+    expect(chain.eq).toHaveBeenCalledWith("status", "published");
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it("single id GET returns 404 when the row is missing", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [], error: null, count: 0 });
+    setClient(chain);
+    setAuth(true);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer t" }, query: { id: VALID_POST_ID }, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(404);
+  });
+
+  it("rejects a non-UUID id with 400", async () => {
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { id: "not-a-uuid" }, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+});
+
 describe("Blog API — Admin GET with HMAC Token", () => {
   beforeEach(() => {
     supabaseStub.__reset();

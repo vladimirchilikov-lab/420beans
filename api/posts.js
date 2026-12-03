@@ -69,10 +69,13 @@ module.exports = async (req, res) => {
   // GET — ПУБЛИЧНИ И АДМИНИСТРАТИВНИ ПУБЛИКАЦИИ
   // -----------------------------------------------------
   if (req.method === 'GET') {
-    const { locale, slug, limit = 20, offset = 0, status } = req.query || {};
+    const { locale, slug, id, limit = 20, offset = 0, status } = req.query || {};
 
     if (locale && locale !== 'bg' && locale !== 'en') {
       return res.status(400).json({ error: 'Invalid locale. Use "bg" or "en".' });
+    }
+    if (id && !UUID_PATTERN.test(id)) {
+      return res.status(400).json({ error: 'Invalid post UUID format' });
     }
 
     // Validate status value — unsupported values must return 400
@@ -94,12 +97,17 @@ module.exports = async (req, res) => {
       }
     }
 
-    // Determine client and SELECT projection based on authorization
+    // Determine client and SELECT projection based on authorization.
+    // Lists stay light; fetching one post (by slug or id) includes the body so
+    // public article pages and the admin editor can render it.
     const isAdmin = authResult.valid;
     const client = isAdmin ? supabaseSrv : supabaseAnon;
-    const selectQuery = isAdmin
-      ? 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, translation_group_id, post_sources(post_id, source_url, source_title, source_type)'
-      : 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, translation_group_id';
+    const singleFields = 'excerpt, content';
+    const adminListFields = 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, translation_group_id, post_sources(post_id, source_url, source_title, source_type)';
+    const publicListFields = 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, translation_group_id';
+    const isSingle = Boolean(slug || id);
+    let selectQuery = isAdmin ? adminListFields : publicListFields;
+    if (isSingle) selectQuery += ', ' + singleFields;
 
     const pageLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
     const pageOffset = Math.max(Number(offset) || 0, 0);
@@ -116,6 +124,10 @@ module.exports = async (req, res) => {
       query = query.eq('slug', slug);
     }
 
+    if (id) {
+      query = query.eq('id', id);
+    }
+
     let statusFilter = '';
 
     if (status && status !== 'all') {
@@ -127,7 +139,9 @@ module.exports = async (req, res) => {
 
     if (statusFilter) {
       query = query.eq('status', statusFilter);
-    } else if (!status) {
+    } else if (!status && (!isAdmin || !isSingle)) {
+      // Public lists and public single-post reads default to published.
+      // Admin single-post reads (editor) must be able to open drafts.
       query = query.eq('status', 'published');
     }
 
@@ -145,7 +159,7 @@ module.exports = async (req, res) => {
       return res.status(500).json({ error: 'Internal server error' });
     }
 
-    if (slug && !data.length) {
+    if ((slug || id) && !data.length) {
       return res.status(404).json({ error: 'Post not found' });
     }
 
