@@ -348,7 +348,7 @@
     <button class="btn btn-secondary btn-sm" onclick="logout()">Изход</button>
   </div>
 
-  <div class="main">
+  <main class="main">
     <div id="schema-notice"></div>
 
     <!-- PRODUCTS -->
@@ -397,7 +397,7 @@
       </div>
       <div id="orders-container"><div class="loading"><span class="spinner"></span> Зареждане...</div></div>
     </div>
-  </div>
+  </main>
 </div>
 
 <!-- ADD/EDIT MODAL -->
@@ -1354,7 +1354,7 @@ alter table site_content enable row level security;`;
               <td class="order-items">${itemsSummary(o.items)}</td>
               <td><span class="price-badge">${eur(o.total)}</span></td>
               <td>
-                <select class="form-select status-select" data-id="${esc(o.id)}" onchange="setOrderStatus(this)">
+                <select class="form-select status-select" data-id="${esc(o.id)}" aria-label="Статус на поръчката" onchange="setOrderStatus(this)">
                   ${statuses.map(s => `<option value="${esc(s)}" ${o.status === s ? 'selected' : ''}>${esc(STATUS_LABELS[s] || s)}</option>`).join('')}
                   ${statuses.includes(o.status) ? '' : `<option value="${esc(o.status)}" selected>${esc(o.status || '—')}</option>`}
                 </select>

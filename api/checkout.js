@@ -7,13 +7,14 @@ const path = require('path');
 function loadStaticProducts() {
   const productsPath = path.join(__dirname, '..', 'products.json');
   const raw = JSON.parse(fs.readFileSync(productsPath, 'utf8'));
+  // products.json is authored in euros; Stripe expects cents, so normalise.
   return raw.map(p => ({
     id: p.id,
     name: (p.en && p.en.name) ? p.en.name : (p.name || ''),
     description: (p.en && p.en.notes) ? p.en.notes : (p.description || ''),
-    price: p.price || 0,
-    price_500: p.price_500 || (p.price * 2) || 0,
-    price_1000: p.price_1000 || (p.price * 4) || 0,
+    price: Math.round((p.price || 0) * 100),
+    price_500: Math.round((p.price_500 || (p.price || 0) * 2) * 100),
+    price_1000: Math.round((p.price_1000 || (p.price || 0) * 4) * 100),
     image_url: p.image || '',
     category: p.category || 'filter',
   }));

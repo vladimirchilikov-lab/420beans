@@ -60,11 +60,19 @@ async function loadData() {
 
     if (!apiResponded) {
       // API unavailable: try the static products.json, then the built-in catalog.
+      // products.json is authored in euros; the rest of the frontend works in
+      // cents, exactly like /api/products does when it serves the same file.
       try {
         const staticRes = await fetch('./products.json');
         if (staticRes.ok) {
           const staticData = await staticRes.json();
-          products = Array.isArray(staticData) ? staticData : (staticData.products || []);
+          const staticList = Array.isArray(staticData) ? staticData : (staticData.products || []);
+          products = staticList.map(p => ({
+            ...p,
+            price: Math.round(Number(p.price || 0) * 100),
+            price_500: p.price_500 != null ? Math.round(Number(p.price_500) * 100) : undefined,
+            price_1000: p.price_1000 != null ? Math.round(Number(p.price_1000) * 100) : undefined,
+          }));
           productSource = 'static';
         }
       } catch (_) { products = null; }
@@ -334,12 +342,14 @@ function renderProducts(products) {
           <span class="product-price" id="price-${pid}">€${price250.toFixed(2)}</span>
           <button class="product-add"
                   onclick="event.stopPropagation(); addToCart('${pid}')"
-                  aria-label="Add to cart">+</button>
+                  aria-label="${escapeAttr(t('shop.addToCart'))}"
+                  data-i18n-aria-label="shop.addToCart">+</button>
         </div>
       </div>
     </article>`;
   }).join('');
 
+  applyTranslations();
   initReveal();
   initFilters();
   initRoastBars();
