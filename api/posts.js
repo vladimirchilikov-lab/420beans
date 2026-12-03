@@ -1,6 +1,10 @@
 const { verifyToken } = require('../lib/admin-auth');
 const { rateLimit } = require('../lib/rate-limit');
 const { sanitizeText, sanitizeRichContent, isSafeUrl, hasDangerousContent } = require('../lib/sanitize');
+const {
+  ALLOWED_STATUSES, requireRole, isValidScheduledAt, toPublicPost,
+  stripSensitive, makeRequestId, isPubliclyVisible,
+} = require('../lib/blog-workflow');
 
 let createClientFn = null;
 function getCreateClient() {
@@ -12,7 +16,8 @@ let supabaseAnon = null;
 let supabaseSrv = null;
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ALLOWED_STATUSES = ['draft', 'published', 'archived'];
+// Cycle 8: scheduled added. Public visibility is enforced in app + RLS.
+// ALLOWED_STATUSES imported from lib/blog-workflow (draft|scheduled|published|archived).
 
 // Normalize a tags value into a clean array: trim, drop empties, preserve order.
 function normalizeTags(input) {
@@ -23,6 +28,46 @@ function normalizeTags(input) {
   return arr
     .map(t => String(t).trim())
     .filter(t => t.length > 0);
+}
+
+// Cycle 8: append-only revision + audit. No public read; no client mutation.
+async function recordRevision(client, post, reason, actor, requestId) {
+  if (!client || !post || !post.id) return;
+  let last = null;
+  try {
+    const q = client
+      .from('post_revisions')
+      .select('revision_no')
+      .eq('post_id', post.id)
+      .order('revision_no', { ascending: false })
+      .limit(1);
+    const r = typeof q.maybeSingle === 'function' ? await q.maybeSingle() : await q.single();
+    last = r && r.data;
+  } catch (_) { last = null; }
+  const revisionNo = (last && Number(last.revision_no)) ? Number(last.revision_no) + 1 : 1;
+  const inserted = await client.from('post_revisions').insert({
+    post_id: post.id,
+    revision_no: revisionNo,
+    snapshot: post,
+    reason: String(reason || 'edit').slice(0, 80),
+    created_by: actor && actor.actor_id ? actor.actor_id : null,
+  });
+  if (inserted && inserted.error) throw new Error('Failed to record revision');
+}
+
+async function recordAudit(client, { postId, actor, action, fromStatus, toStatus, metadata, requestId }) {
+  if (!client) return;
+  try {
+    await client.from('post_audit_log').insert({
+      post_id: postId || null,
+      actor_id: actor && actor.actor_id ? actor.actor_id : null,
+      actor_role: actor && actor.actor_role ? actor.actor_role : null,
+      action,
+      from_status: fromStatus || null,
+      to_status: toStatus || null,
+      metadata: { ...(metadata || {}), request_id: requestId || null },
+    });
+  } catch (e) { console.error('audit insert error'); }
 }
 
 module.exports = async (req, res) => {
@@ -43,20 +88,49 @@ module.exports = async (req, res) => {
   }
 
   // -----------------------------------------------------
-  // AUTH HELPER: Verify HMAC token for admin operations
+  // AUTH HELPER: Verify HMAC (temporary compatibility) OR Supabase Auth + admin_users
   // -----------------------------------------------------
+  async function supabaseActorFromToken(token) {
+    if (!token || !supabaseSrv || !supabaseSrv.auth || typeof supabaseSrv.auth.getUser !== 'function') return null;
+    try {
+      const { data, error } = await supabaseSrv.auth.getUser(token);
+      const user = data && data.user;
+      if (error || !user || !user.id) return null;
+      const { data: admin } = await supabaseSrv
+        .from('admin_users')
+        .select('user_id, role, active')
+        .eq('user_id', user.id)
+        .eq('active', true)
+        .maybeSingle();
+      if (!admin || !admin.active || !['owner','editor','author','reviewer','viewer'].includes(admin.role)) return null;
+      return { actor_id: user.id, actor_role: admin.role };
+    } catch (_) { return null; }
+  }
+
   async function verifyAdminAuth() {
     const headers = req.headers || {};
     if (!headers.authorization || !headers.authorization.startsWith('Bearer ')) {
       return { valid: false, reason: 'missing' };
     }
     const token = headers.authorization.split('Bearer ')[1];
-    try {
-      const valid = verifyToken(token);
-      return { valid: Boolean(valid), reason: valid ? null : 'invalid' };
-    } catch (err) {
-      return { valid: false, reason: 'invalid' };
+    // 1) HMAC admin session (temporary compatibility; no verified actor/role)
+    let hmac = false;
+    try { hmac = verifyToken(token); } catch (err) { hmac = false; }
+    // 1b) Even with HMAC admin, a separate Supabase JWT + admin_users yields verified actor/role.
+    const sa = await supabaseActorFromToken(token);
+    if (sa) return { valid: true, reason: null, token, mode: 'supabase-auth', actor_id: sa.actor_id, actor_role: sa.actor_role };
+    if (hmac) return { valid: true, reason: null, token, mode: 'hmac-compat', actor_id: null, actor_role: null };
+    return { valid: false, reason: 'invalid', token };
+  }
+
+  // NEVER trust client-provided role/email. Only server-verified actor from authResult.
+  async function resolveActor(authResult) {
+    if (!authResult || !authResult.valid) return null;
+    if (authResult.mode === 'supabase-auth') {
+      return { actor_id: authResult.actor_id || null, actor_role: authResult.actor_role || null, mode: 'supabase-auth' };
     }
+    // hmac-compat: verified admin but NO verified actor/role => sensitive actions blocked.
+    return { actor_id: null, actor_role: null, mode: 'hmac-compat' };
   }
 
   function authErrorMessage(authResult) {
@@ -79,32 +153,36 @@ module.exports = async (req, res) => {
     }
 
     // Validate status value — unsupported values must return 400
-    const allowedStatuses = ['published', 'draft', 'archived', 'all'];
+    // Cycle 8: scheduled added; admin-only `deleted` view for trash.
+    const allowedStatuses = ['published', 'scheduled', 'draft', 'archived', 'all', 'deleted'];
     if (status && !allowedStatuses.includes(status)) {
       return res.status(400).json({ error: 'Invalid status value' });
     }
 
-    // Authorize: valid HMAC token required for non-published statuses
+    // Authorize: valid admin token required for non-published statuses; public
+    // never sees drafts/scheduled-future/archived/deleted.
     const authResult = await verifyAdminAuth();
-    if (!authResult.valid && status && status !== 'published') {
-      return res.status(401).json({ error: authErrorMessage(authResult) });
-    }
+    const isAdmin = authResult.valid;
     if (!authResult.valid) {
       const rl = rateLimit(req, { limit: 60, windowMs: 60 * 1000 });
       if (!rl.allowed) {
         res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
         return res.status(429).json({ error: 'Too many requests' });
       }
+      if (status && status !== 'published') {
+        return res.status(401).json({ error: authErrorMessage(authResult) });
+      }
     }
 
     // Determine client and SELECT projection based on authorization.
     // Lists stay light; fetching one post (by slug or id) includes the body so
     // public article pages and the admin editor can render it.
-    const isAdmin = authResult.valid;
     const client = isAdmin ? supabaseSrv : supabaseAnon;
     const singleFields = 'excerpt, content';
-    const adminListFields = 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, translation_group_id, post_sources(post_id, source_url, source_title, source_type)';
-    const publicListFields = 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, translation_group_id';
+    const sharedFields = 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, updated_at, translation_group_id, scheduled_at, category, author_name, cover_alt, og_image_url';
+    // Admin projection adds internal fields; these are NEVER returned publicly.
+    const adminListFields = sharedFields + ', created_by, updated_by, published_by, ai_assisted, ai_metadata, preview_token_hash, preview_expires_at, last_autosaved_at, deleted_at, post_sources(post_id, source_url, source_title, source_type)';
+    const publicListFields = sharedFields;
     const isSingle = Boolean(slug || id);
     let selectQuery = isAdmin ? adminListFields : publicListFields;
     if (isSingle) selectQuery += ', ' + singleFields;
@@ -131,18 +209,27 @@ module.exports = async (req, res) => {
     let statusFilter = '';
 
     if (status && status !== 'all') {
-      const allowedStatuses = ['draft', 'published', 'archived'];
-      if (allowedStatuses.includes(status)) {
+      if (status === 'deleted' && isAdmin) {
+        // trash view; handled below
+      } else if (ALLOWED_STATUSES.includes(status)) {
         statusFilter = status;
       }
     }
 
-    if (statusFilter) {
-      query = query.eq('status', statusFilter);
-    } else if (!status && (!isAdmin || !isSingle)) {
-      // Public lists and public single-post reads default to published.
-      // Admin single-post reads (editor) must be able to open drafts.
-      query = query.eq('status', 'published');
+    // normal reads exclude soft-deleted; admin trash view requires deleted_at
+    if (status === 'deleted' && isAdmin) {
+      query = query.not('deleted_at', 'is', null);
+    } else {
+      query = query.is('deleted_at', null);
+      if (statusFilter) query = query.eq('status', statusFilter);
+    }
+
+    if (!isAdmin) {
+      // public: published OR scheduled-and-due; never future-scheduled/draft/archived
+      const nowIso = new Date().toISOString();
+      query = query.or(`status.eq.published,and(status.eq.scheduled,scheduled_at.lte.${nowIso})`);
+    } else if (!status && !isSingle) {
+      // admin list without explicit filter: do not force published
     }
 
     const from = pageOffset;
@@ -163,9 +250,19 @@ module.exports = async (req, res) => {
       return res.status(404).json({ error: 'Post not found' });
     }
 
+    const raw = data || [];
+    let out;
+    if (isAdmin) {
+      out = raw; // admin-only fields; raw preview tokens are never stored/returned
+    } else {
+      out = raw
+        .filter(p => isPubliclyVisible(p))
+        .map(p => toPublicPost(p, { single: isSingle }));
+    }
+
     return res.status(200).json({
-      posts: data || [],
-      total: count || 0,
+      posts: out,
+      total: isAdmin ? (count || 0) : out.length,
       limit: pageLimit,
       offset: pageOffset,
     });
@@ -175,19 +272,19 @@ module.exports = async (req, res) => {
   // POST — СЪЗДАВАНЕ НА ПУБЛИКАЦИЯ (admin only)
   // -----------------------------------------------------
   if (req.method === 'POST') {
-    // Check admin auth: verify HMAC token
+    // Cycle 8: verified actor; POST creates ONLY drafts. No client-provided role.
     const authResult = await verifyAdminAuth();
     if (!authResult.valid) {
       return res.status(401).json({ error: authErrorMessage(authResult) });
     }
-    // Admin authorization: valid HMAC token grants access.
-    // No ADMIN_EMAILS or client-supplied email checks — verifyToken() alone authorizes.
-    // Token already verified by verifyAdminAuth() above.
+    const actor = await resolveActor(authResult);
+    const requestId = makeRequestId();
 
     const {
       title, slug, locale, excerpt, content, status,
       cover_image_url, seo_title, seo_description, tags,
       sources, translation_group_id,
+      scheduled_at, category, author_name, cover_alt, og_image_url,
     } = req.body || {};
 
     if (!title || !slug || !locale) {
@@ -197,8 +294,9 @@ module.exports = async (req, res) => {
       return res.status(400).json({ error: 'locale must be "bg" or "en"' });
     }
 
-    if (status && !ALLOWED_STATUSES.includes(String(status).trim())) {
-      return res.status(400).json({ error: 'status must be one of: draft, published, archived' });
+    // POST creates only draft; publishing/scheduling is a separate sensitive action.
+    if (status !== undefined && String(status).trim() !== 'draft') {
+      return res.status(400).json({ error: 'POST can only create drafts; publish/schedule separately' });
     }
     if (sources !== undefined && !Array.isArray(sources)) {
       return res.status(400).json({ error: 'sources must be an array' });
@@ -208,15 +306,16 @@ module.exports = async (req, res) => {
     const safeSlug = sanitizeText(slug, 120).toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
     const safeExcerpt = sanitizeText(excerpt || '', 500);
     const safeContent = sanitizeRichContent(content || '', 100000);
-    const safeStatus = status ? String(status).trim() : 'draft';
     const safeSeoTitle = sanitizeText(seo_title || '', 120);
     const safeSeoDescription = sanitizeText(seo_description || '', 300);
     const safeCover = cover_image_url ? sanitizeText(cover_image_url, 1000) : null;
+    const safeOg = og_image_url ? sanitizeText(og_image_url, 1000) : null;
 
     for (const [k, v] of Object.entries({ title: safeTitle, excerpt: safeExcerpt, content: safeContent, seo_title: safeSeoTitle, seo_description: safeSeoDescription })) {
       if (hasDangerousContent(String(v))) return res.status(400).json({ error: `${k} contains unsafe content` });
     }
     if (safeCover && !isSafeUrl(safeCover)) return res.status(400).json({ error: 'cover_image_url is invalid' });
+    if (safeOg && !isSafeUrl(safeOg)) return res.status(400).json({ error: 'og_image_url is invalid' });
     if (!safeSlug) return res.status(400).json({ error: 'slug is required' });
 
     // Slug is unique per locale (also enforced by a DB unique index).
@@ -249,21 +348,29 @@ module.exports = async (req, res) => {
       finalTranslationGroupId = translation_group_id;
     }
 
-    const publishedAt = safeStatus === 'published' ? new Date() : null;
-
     const postData = {
       title: safeTitle,
       slug: safeSlug,
       locale,
       excerpt: safeExcerpt,
       content: safeContent,
-      status: safeStatus,
+      status: 'draft', // POST creates only draft
+      scheduled_at: scheduled_at && isValidScheduledAt(scheduled_at) ? new Date(scheduled_at).toISOString() : null,
       cover_image_url: safeCover || null,
+      cover_alt: sanitizeText(cover_alt || '', 200),
+      og_image_url: safeOg || null,
       seo_title: safeSeoTitle,
       seo_description: safeSeoDescription,
       tags: normalizeTags(tags),
+      category: sanitizeText(category || '', 80),
+      author_name: sanitizeText(author_name || '', 120),
       translation_group_id: finalTranslationGroupId,
-      published_at: publishedAt,
+      published_at: null,
+      published_by: null,
+      created_by: actor && actor.actor_id ? actor.actor_id : null,
+      updated_by: actor && actor.actor_id ? actor.actor_id : null,
+      ai_assisted: false, // AI workflow is separate; never auto-publish
+      ai_metadata: {},
     };
 
     const { data, error } = await supabaseSrv
@@ -290,6 +397,9 @@ module.exports = async (req, res) => {
 
     const safeSources = safeSourcesRaw.filter(s => s.source_url && isSafeUrl(s.source_url));
 
+    await recordRevision(supabaseSrv, data, 'create', actor, requestId);
+    await recordAudit(supabaseSrv, { postId: data && data.id, actor, action: 'create', fromStatus: null, toStatus: 'draft', requestId });
+
     if (safeSources.length > 0) {
       const sourcesToInsert = safeSources.map(s => {
         return {
@@ -309,14 +419,13 @@ module.exports = async (req, res) => {
   // PUT — РЕДАКТИРАНЕ (admin only)
   // -----------------------------------------------------
   if (req.method === 'PUT') {
-    // Check admin auth: verify HMAC token
+    // Cycle 8: verified actor; sensitive actions require verified role. No client-provided role.
     const authResult = await verifyAdminAuth();
     if (!authResult.valid) {
       return res.status(401).json({ error: authErrorMessage(authResult) });
     }
-    // Admin authorization: valid HMAC token grants access.
-    // No ADMIN_EMAILS or client-supplied email checks — verifyToken() alone authorizes.
-    // Token already verified by verifyAdminAuth() above.
+    const actor = await resolveActor(authResult);
+    const requestId = makeRequestId();
 
     const { id: idParam, ...queryUpdates } = req.query || {};
     // Accept updates from either query or body (existing tests/clients use body).
@@ -331,7 +440,7 @@ module.exports = async (req, res) => {
       }
       const { data: foundData, error: fetchError } = await supabaseSrv
         .from('posts')
-        .select('id, locale, translation_group_id, status, published_at')
+        .select('*')
         .eq('id', postId)
         .single();
       if (fetchError || !foundData) {
@@ -345,7 +454,7 @@ module.exports = async (req, res) => {
       }
       const { data: foundData, error: fetchError } = await supabaseSrv
         .from('posts')
-        .select('id, locale, translation_group_id, status, published_at')
+        .select('*')
         .eq('slug', slugParam)
         .single();
       if (fetchError || !foundData) {
@@ -354,10 +463,50 @@ module.exports = async (req, res) => {
       postData = foundData;
     }
 
+    // Cycle 8: soft-deleted posts cannot be updated/published without explicit restore.
+    if (postData.deleted_at && !['restore'].includes(String(updates?.action || '').trim())) {
+      return res.status(409).json({ error: 'Post is soft-deleted; restore first' });
+    }
+
+    // ── Cycle 8: revision_restore (sensitive; restore as draft for public safety) ──
+    if (String(updates?.action || updates?.operation || '').trim() === 'revision_restore') {
+      const authz = requireRole(actor, 'revision_restore');
+      if (!authz.ok) return res.status(authz.status || 403).json({ error: authz.error });
+      const revisionId = updates?.revision_id;
+      if (!revisionId || !UUID_PATTERN.test(revisionId)) return res.status(400).json({ error: 'Invalid revision_id format' });
+      const targetId = postId || postData.id;
+      const { data: revision, error: revError } = await supabaseSrv
+        .from('post_revisions').select('id, snapshot').eq('id', revisionId).eq('post_id', targetId).maybeSingle();
+      if (revError || !revision) return res.status(404).json({ error: 'Revision not found' });
+
+      await recordRevision(supabaseSrv, postData, 'revision_restore', actor, requestId);
+      const snap = revision.snapshot || {};
+      const RESTORE_FIELDS = ['title','slug','locale','excerpt','content','cover_image_url','cover_alt','seo_title','seo_description','tags','category','author_name','og_image_url','scheduled_at'];
+      const restoreUpdate = {};
+      for (const k of RESTORE_FIELDS) if (snap[k] !== undefined) restoreUpdate[k] = snap[k];
+      // never auto-publish on revision restore
+      restoreUpdate.status = 'draft';
+      restoreUpdate.published_at = null;
+      restoreUpdate.published_by = null;
+      restoreUpdate.updated_by = actor && actor.actor_id ? actor.actor_id : null;
+
+      const { error: restoreError } = await supabaseSrv.from('posts').update(restoreUpdate).eq('id', targetId);
+      if (restoreError) return res.status(500).json({ error: 'Failed to restore revision' });
+      await recordAudit(supabaseSrv, { postId: targetId, actor, action: 'revision_restore', fromStatus: postData.status, toStatus: 'draft', requestId, metadata: { revision_id: revisionId } });
+
+      const { data: restored, error: fetchError } = await supabaseSrv.from('posts').select().eq('id', targetId).single();
+      if (fetchError) return res.status(500).json({ error: 'Failed to fetch restored post' });
+      return res.status(200).json({ post: restored });
+    }
+
     // Explicitly handle invalid status values using existing validation
     if (updates?.status !== undefined && !ALLOWED_STATUSES.includes(String(updates.status).trim())) {
-      return res.status(400).json({ error: 'status must be one of: draft, published, archived' });
+      return res.status(400).json({ error: `status must be one of: ${ALLOWED_STATUSES.join(', ')}` });
     }
+
+    const currentStatusForTransition = postData.status || 'draft';
+    const requestedStatus = updates?.status !== undefined ? String(updates.status).trim() : null;
+    const actionName = String(updates?.action || updates?.operation || '').trim();
 
     const safeUpdates = {
       title: updates?.title !== undefined ? updates.title : null,
@@ -370,6 +519,12 @@ module.exports = async (req, res) => {
       seo_title: updates?.seo_title !== undefined ? updates.seo_title : null,
       seo_description: updates?.seo_description !== undefined ? updates.seo_description : null,
       tags: updates?.tags !== undefined ? normalizeTags(updates.tags) : null,
+      // Cycle 8 additive fields (only client-writable safe ones)
+      scheduled_at: updates?.scheduled_at !== undefined ? updates.scheduled_at : null,
+      category: updates?.category !== undefined ? updates.category : null,
+      author_name: updates?.author_name !== undefined ? updates.author_name : null,
+      cover_alt: updates?.cover_alt !== undefined ? updates.cover_alt : null,
+      og_image_url: updates?.og_image_url !== undefined ? updates.og_image_url : null,
     };
 
     Object.keys(safeUpdates).forEach(key => {
@@ -383,6 +538,13 @@ module.exports = async (req, res) => {
     if (safeUpdates.content !== undefined) safeUpdates.content = sanitizeRichContent(safeUpdates.content, 100000);
     if (safeUpdates.seo_title !== undefined) safeUpdates.seo_title = sanitizeText(safeUpdates.seo_title, 120);
     if (safeUpdates.seo_description !== undefined) safeUpdates.seo_description = sanitizeText(safeUpdates.seo_description, 300);
+    if (safeUpdates.category !== undefined) safeUpdates.category = sanitizeText(safeUpdates.category, 80);
+    if (safeUpdates.author_name !== undefined) safeUpdates.author_name = sanitizeText(safeUpdates.author_name, 120);
+    if (safeUpdates.cover_alt !== undefined) safeUpdates.cover_alt = sanitizeText(safeUpdates.cover_alt, 200);
+    if (safeUpdates.og_image_url !== undefined && safeUpdates.og_image_url) {
+      safeUpdates.og_image_url = sanitizeText(safeUpdates.og_image_url, 1000);
+      if (!isSafeUrl(safeUpdates.og_image_url)) return res.status(400).json({ error: 'og_image_url is invalid' });
+    }
     if (safeUpdates.cover_image_url !== undefined && safeUpdates.cover_image_url !== null) {
       safeUpdates.cover_image_url = sanitizeText(safeUpdates.cover_image_url, 1000);
       if (safeUpdates.cover_image_url && !isSafeUrl(safeUpdates.cover_image_url)) return res.status(400).json({ error: 'cover_image_url is invalid' });
@@ -417,22 +579,75 @@ module.exports = async (req, res) => {
       }
     }
 
-    // ── published_at lifecycle ──────────────────────────────
-    const currentStatus = postData.status;
+    // ── published_at / scheduled_at lifecycle + sensitive RBAC ──
+    const currentStatus = currentStatusForTransition;
     const currentPublishedAt = postData.published_at || null;
-    const newStatus = (updates?.status !== undefined ? String(updates.status).trim() : currentStatus) || currentStatus;
+    const currentScheduledAt = postData.scheduled_at || null;
+    let newStatus = requestedStatus || currentStatus;
     const nowIso = new Date().toISOString();
 
+    // explicit safe actions map to status (no auto-publish)
+    if (actionName === 'unpublish') newStatus = 'draft';
+    if (actionName === 'schedule') newStatus = 'scheduled';
+    if (actionName === 'archive') newStatus = 'archived';
+    if (actionName === 'restore') newStatus = currentStatus === 'archived' || postData.deleted_at ? 'draft' : currentStatus;
+
+    // sensitive action resolution (server-side; requireRole enforces verified actor+role)
+    let sensitive = null;
+    if (actionName) sensitive = actionName;
+    if (newStatus !== currentStatus) {
+      if (newStatus === 'published') sensitive = 'publish';
+      else if (newStatus === 'scheduled') sensitive = 'schedule';
+      else if (newStatus === 'archived') sensitive = 'archive';
+      else if (newStatus === 'draft' && (currentStatus === 'published' || currentStatus === 'scheduled')) sensitive = 'unpublish';
+      else if (newStatus === 'draft' && currentStatus === 'archived') sensitive = 'restore';
+    }
+    if (actionName === 'restore') sensitive = 'restore';
+    if (actionName === 'soft_delete') sensitive = 'soft_delete';
+    if (sensitive) {
+      const authz = requireRole(actor, sensitive);
+      if (!authz.ok) return res.status(authz.status || 403).json({ error: authz.error });
+    }
+    if (actionName === 'restore') safeUpdates.deleted_at = null;
+
+    // (publish sensitive check happens above via requireRole when transitioning to published)
+
+    // scheduled requires valid scheduled_at; cannot schedule deleted
+    const hasSchedField = updates?.scheduled_at !== undefined;
+    const rawSched = updates?.scheduled_at;
+    delete safeUpdates.scheduled_at; // rebuild cleanly
+    if (newStatus === 'scheduled') {
+      const sched = hasSchedField && rawSched !== null && rawSched !== '' ? rawSched : currentScheduledAt;
+      if (!isValidScheduledAt(sched)) return res.status(400).json({ error: 'scheduled status requires a valid scheduled_at' });
+      safeUpdates.scheduled_at = new Date(sched).toISOString();
+    } else if (hasSchedField) {
+      if (rawSched === null || rawSched === '') {
+        safeUpdates.scheduled_at = null;
+      } else {
+        if (!isValidScheduledAt(rawSched)) return res.status(400).json({ error: 'invalid scheduled_at' });
+        safeUpdates.scheduled_at = new Date(rawSched).toISOString();
+      }
+    }
+
+    if (newStatus !== currentStatus) safeUpdates.status = newStatus;
+
     if (newStatus === 'draft') {
-      safeUpdates.published_at = null;            // published -> draft clears
+      safeUpdates.published_at = null;
+      if (currentStatus === 'published' || currentStatus === 'scheduled') safeUpdates.published_by = null;
     } else if (newStatus === 'published') {
-      // transitioning to published without an existing timestamp -> set now;
-      // already-published edits preserve the original timestamp.
       safeUpdates.published_at = currentPublishedAt || nowIso;
+      safeUpdates.published_by = actor && actor.actor_id ? actor.actor_id : null;
+      safeUpdates.scheduled_at = null;
     } else {
-      // archived (and any other retained state): preserve existing timestamp.
       safeUpdates.published_at = currentPublishedAt;
     }
+
+    safeUpdates.updated_by = actor && actor.actor_id ? actor.actor_id : null;
+    if (updates?.autosave === true || actionName === 'autosave') safeUpdates.last_autosaved_at = nowIso;
+
+    // append-only revision BEFORE mutation (no data loss); audit AFTER attempt
+    const auditAction = sensitive || actionName || (newStatus !== currentStatus ? 'status_change' : (updates?.autosave ? 'autosave' : 'update'));
+    await recordRevision(supabaseSrv, postData, String(auditAction).slice(0,80), actor, requestId);
 
     const { error: updateError } = await supabaseSrv
       .from('posts')
@@ -443,6 +658,12 @@ module.exports = async (req, res) => {
       console.error('PUT update error:', updateError);
       return res.status(500).json({ error: 'Failed to update post' });
     }
+
+    await recordAudit(supabaseSrv, {
+      postId: postId || postData.id, actor, action: String(auditAction).slice(0,80),
+      fromStatus: currentStatus, toStatus: newStatus, requestId,
+      metadata: { autosave: updates?.autosave === true, fields: Object.keys(safeUpdates) },
+    });
 
     if (updates?.sources !== undefined && Array.isArray(updates.sources)) {
       await supabaseSrv.from('post_sources').delete().eq('post_id', postId || postData.id);
@@ -476,17 +697,15 @@ module.exports = async (req, res) => {
   }
 
   // -----------------------------------------------------
-  // DELETE — изтриване на статия (admin only)
+  // DELETE — SOFT DELETE only (Cycle 8). No hard delete. Requires sensitive role.
   // -----------------------------------------------------
   if (req.method === 'DELETE') {
-    // Check admin auth: verify HMAC token
     const authResult = await verifyAdminAuth();
     if (!authResult.valid) {
       return res.status(401).json({ error: authErrorMessage(authResult) });
     }
-    // Admin authorization: valid HMAC token grants access.
-    // No ADMIN_EMAILS or client-supplied email checks — verifyToken() alone authorizes.
-    // Token already verified by verifyAdminAuth() above.
+    const actor = await resolveActor(authResult);
+    const requestId = makeRequestId();
 
     const { id: idParam } = req.query || {};
     if (!idParam) {
@@ -500,7 +719,7 @@ module.exports = async (req, res) => {
 
     const { data: postData, error: fetchError } = await supabaseSrv
       .from('posts')
-      .select('id, locale')
+      .select('*')
       .eq('id', idParam)
       .single();
 
@@ -508,17 +727,25 @@ module.exports = async (req, res) => {
       return res.status(404).json({ error: 'Post not found' });
     }
 
+    // sensitive action: verified actor + owner/editor (checked after read-only lookup)
+    const authz = requireRole(actor, 'soft_delete');
+    if (!authz.ok) return res.status(authz.status || 403).json({ error: authz.error });
+
+    // No hard delete. Keep revisions + audit (FK ON DELETE RESTRICT/SET NULL).
+    await recordRevision(supabaseSrv, postData, 'soft_delete', actor, requestId);
     const { error: deleteError } = await supabaseSrv
       .from('posts')
-      .delete()
+      .update({ deleted_at: new Date().toISOString(), updated_by: actor && actor.actor_id ? actor.actor_id : null })
       .eq('id', idParam);
 
     if (deleteError) {
       console.error('DELETE error:', deleteError);
-      return res.status(500).json({ error: 'Failed to delete post' });
+      return res.status(500).json({ error: 'Failed to soft-delete post' });
     }
 
-    return res.status(200).json({ deleted: true, post_id: idParam });
+    await recordAudit(supabaseSrv, { postId: idParam, actor, action: 'soft_delete', fromStatus: postData.status, toStatus: postData.status, requestId });
+
+    return res.status(200).json({ deleted: true, soft_deleted: true, post_id: idParam });
   }
 
   return res.status(405).json({ error: 'Method not allowed' });

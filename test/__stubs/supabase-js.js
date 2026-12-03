@@ -7,6 +7,7 @@ function defaultChain() {
     select() { return chain; }, eq() { return chain; }, neq() { return chain; }, in() { return chain; },
     order() { return chain; }, range() { return Promise.resolve({ data: [], error: null, count: 0 }); },
     limit() { return chain; }, insert() { return chain; }, update() { return chain; }, delete() { return chain; },
+    is() { return chain; }, or() { return chain; }, not() { return chain; },
     single() { return Promise.resolve({ data: null, error: null }); },
     maybeSingle() { return Promise.resolve({ data: null, error: null }); },
   };

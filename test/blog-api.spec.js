@@ -22,6 +22,10 @@ function buildChain() {
     insert: vi.fn().mockReturnThis(),
     update: vi.fn().mockReturnThis(),
     delete: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    or: vi.fn().mockReturnThis(),
+    not: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
     single: vi.fn(),
     maybeSingle: vi.fn(),
   };
@@ -143,7 +147,9 @@ describe("Blog API — Single Post GET (body included)", () => {
     const res = mockRes();
     await postsHandler({ method: "GET", headers: {}, query: { id: VALID_POST_ID }, body: undefined }, res);
 
-    expect(chain.eq).toHaveBeenCalledWith("status", "published");
+    // Cycle 8: public uses `or(published, scheduled-due)` + app-side isPubliclyVisible, not eq status
+    expect(chain.or).toHaveBeenCalled();
+    expect(chain.is).toHaveBeenCalledWith("deleted_at", null);
     expect(res.status).toHaveBeenCalledWith(404);
   });
 
@@ -313,7 +319,8 @@ describe("Blog API — POST Create Post (admin only)", () => {
     );
 
     expect(res.status).toHaveBeenCalledWith(400);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "status must be one of: draft, published, archived" }));
+    // Cycle 8: POST creates only drafts; invalid/non-draft status rejected
+    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "POST can only create drafts; publish/schedule separately" }));
   });
 
   it("rejects duplicate slug in same locale", async () => {
@@ -483,9 +490,9 @@ describe("Blog API — DELETE Delete Post (admin only)", () => {
     adminAuthStub.__reset();
   });
 
-  it("deletes post by valid UUID", async () => {
+  it("rejects soft-delete without verified sensitive role (no hard delete)", async () => {
     const chain = buildChain();
-    chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
+    chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg", status: "draft" }, error: null });
     setClient(chain);
     setAuth(true);
 
@@ -499,8 +506,8 @@ describe("Blog API — DELETE Delete Post (admin only)", () => {
       res
     );
 
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ deleted: true, post_id: VALID_POST_ID }));
+    expect(res.status).toHaveBeenCalledWith(403);
+    expect(chain.delete).not.toHaveBeenCalled(); // no hard delete
   });
 
   it("rejects missing UUID", async () => {
@@ -730,6 +737,10 @@ describe("Blog API — Sprint 10B corrections", () => {
       insert: vi.fn().mockReturnThis(),
       update: vi.fn().mockReturnThis(),
       delete: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(),
+      or: vi.fn().mockReturnThis(),
+      not: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
       ...extra.from,
     };
     const srv = { from: vi.fn((table) => chain) };
@@ -739,8 +750,16 @@ describe("Blog API — Sprint 10B corrections", () => {
   function setAuthSprint10B(valid = true) {
     adminAuthStub.__setVerifyToken(() => valid);
   }
+  function setVerifiedOwner(srv) {
+    srv.auth = { getUser: vi.fn(async () => ({ data: { user: { id: "owner-1" } }, error: null })) };
+    const chain = srv.from("posts");
+    srv.from.mockImplementation((table) => table === "admin_users"
+      ? { ...chain, maybeSingle: vi.fn().mockResolvedValue({ data: { user_id: "owner-1", role: "owner", active: true }, error: null }) }
+      : chain);
+  }
   async function callPUT(srv, body, query = { id: PID }) {
     setAuthSprint10B(true);
+    setVerifiedOwner(srv);
     const res = mockRes();
     await postsHandler({ method: "PUT", headers: { authorization: "Bearer t" }, query, body }, res);
     return res;
