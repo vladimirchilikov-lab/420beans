@@ -446,6 +446,32 @@
         </div>
       </div>
       <div id="blog-notice"></div>
+
+      <!-- Cycle 8C: staging Supabase Auth for blog sensitive actions (separate from HMAC admin). -->
+      <div class="notice" id="blog-auth" style="margin-bottom:16px">
+        <strong>Blog: staging Supabase Auth</strong>
+        <div class="form-hint" style="margin:6px 0 10px">
+          Само staging. За publish/unpublish/schedule/archive/restore трябва Supabase Auth потребител +
+          active <code>admin_users</code> роля. HMAC остава за Products/Texts/Orders. Нищо не се записва в repo/logs.
+        </div>
+        <div class="form-row">
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="blog-auth-email">Supabase email (staging)</label>
+            <input class="form-input" id="blog-auth-email" type="email" autocomplete="username" />
+          </div>
+          <div class="form-group" style="margin-bottom:0">
+            <label class="form-label" for="blog-auth-password">Supabase password</label>
+            <input class="form-input" id="blog-auth-password" type="password" autocomplete="current-password" />
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button class="btn btn-primary btn-sm" onclick="blogAuthLogin()">Supabase вход</button>
+          <button class="btn btn-secondary btn-sm" onclick="blogAuthLogout()">Supabase изход</button>
+          <button class="btn btn-secondary btn-sm" onclick="refreshBlogAuthStatus()">Провери роля</button>
+        </div>
+        <div class="form-hint" id="blog-auth-status" style="margin-top:8px">Няма Supabase Auth сесия.</div>
+      </div>
+
       <div id="blog-container"><div class="loading"><span class="spinner"></span> Зареждане...</div></div>
     </div>
   </main>
@@ -706,6 +732,7 @@
 <div id="toast"></div>
 
 <script src="/i18n.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.44.2/dist/umd/supabase.js"></script>
 <script>
   /* ═══════════════════════════════════════════════════════
      420 BEANS ADMIN
@@ -815,6 +842,7 @@ alter table site_content enable row level security;`;
 
   function logout(expired) {
     sessionStorage.removeItem('admin_token');
+    sessionStorage.removeItem('supabase_access_token');
     token = '';
     if (expired) {
       $id('admin-screen').style.display = 'none';
@@ -1531,19 +1559,81 @@ alter table site_content enable row level security;`;
   // ═══════════════════════════════════════════════════════
   // BLOG
   // ═══════════════════════════════════════════════════════
-  const POST_STATUS_LABELS = { draft: 'Чернова', published: 'Публикувана', archived: 'Архивирана' };
+  // Cycle 8C: blog uses Supabase Auth JWT for sensitive actions; falls back to
+  // temporary HMAC (hmac-compat) for non-sensitive draft reads/create/update.
+  // Sensitive actions require Supabase Auth + active admin_users role; no secret in browser.
+  const POST_STATUS_LABELS = { draft: 'Чернова', scheduled: 'Планирана', published: 'Публикувана', archived: 'Архивирана' };
   let posts = [];
   let editingPostId = null;
   let postDirty = false;
+  let blogSupabase = null;
 
-  // Blog posts use their own API and the same Bearer token as the admin panel.
+  // Cycle 8C — staging Supabase Auth for blog (no service key, no password stored/printed).
+  async function ensureBlogSupabase() {
+    if (blogSupabase) return blogSupabase;
+    if (!window.supabase || !window.supabase.createClient) throw new Error('Supabase JS не е заредено');
+    const res = await fetch('/api/blog-auth-config');
+    let cfg = {};
+    try { cfg = await res.json(); } catch (_) {}
+    if (!res.ok || !cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error(cfg.message || 'Blog auth не е конфигуриран');
+    // Public staging anon key only; NOT service key; no secret in repo.
+    blogSupabase = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false }
+    });
+    return blogSupabase;
+  }
+
+  function setBlogAuthStatus(text) { const el = $id('blog-auth-status'); if (el) el.textContent = text; }
+
+  async function blogAuthLogin() {
+    const email = $id('blog-auth-email').value.trim();
+    const password = $id('blog-auth-password').value;
+    if (!email || !password) { toast('Въведи staging Supabase email + password', 'error'); return; }
+    try {
+      const sb = await ensureBlogSupabase();
+      const { data, error } = await sb.auth.signInWithPassword({ email, password });
+      // never print/store password; clear field immediately
+      $id('blog-auth-password').value = '';
+      if (error) throw new Error(error.message || 'Supabase login failed');
+      const session = data && data.session;
+      if (!session || !session.access_token) throw new Error('Няма access_token');
+      // exact session token name required
+      sessionStorage.setItem('supabase_access_token', session.access_token);
+      toast('Supabase Auth вход ✓', 'success');
+      await refreshBlogAuthStatus();
+    } catch (e) {
+      toast('Supabase login грешка: ' + e.message, 'error');
+      setBlogAuthStatus('Supabase Auth вход неуспешен.');
+    }
+  }
+
+  async function blogAuthLogout() {
+    try { const sb = await ensureBlogSupabase(); await sb.auth.signOut(); } catch (_) {}
+    sessionStorage.removeItem('supabase_access_token');
+    setBlogAuthStatus('Няма Supabase Auth сесия.');
+    toast('Supabase изход ✓', 'success');
+  }
+
+  async function refreshBlogAuthStatus() {
+    const tok = sessionStorage.getItem('supabase_access_token') || '';
+    if (!tok) { setBlogAuthStatus('Няма Supabase Auth сесия. Sensitive actions = 403.'); return; }
+    try {
+      const res = await fetch('/api/blog-auth-me', { headers: { 'Authorization': 'Bearer ' + tok } });
+      let data = {}; try { data = await res.json(); } catch (_) {}
+      if (!res.ok) { setBlogAuthStatus('Няма active admin_users роля: ' + (data.error || res.status)); return; }
+      // no token/user secret shown; show only verified mode + role
+      setBlogAuthStatus('Supabase Auth ✓ mode=' + data.mode + ' role=' + data.role + ' active=' + data.active);
+    } catch (e) { setBlogAuthStatus('Проверка неуспешна.'); }
+  }
+
   async function postsApi(method = 'GET', { query = {}, body } = {}) {
     const qs = new URLSearchParams();
     Object.entries(query).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') qs.set(k, v);
     });
     const url = '/api/posts' + (qs.toString() ? '?' + qs.toString() : '');
-    const opts = { method, headers: { 'Authorization': 'Bearer ' + token } };
+    const blogToken = sessionStorage.getItem('supabase_access_token') || token;
+    const opts = { method, headers: { 'Authorization': 'Bearer ' + blogToken } };
     if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
@@ -1808,8 +1898,14 @@ alter table site_content enable row level security;`;
       ? `Публикувай „${post.title}“? Ще се появи на сайта веднага.`
       : `Върни „${post.title}“ в чернова? Ще изчезне от сайта.`;
     if (!window.confirm(question)) return;
+    // Cycle 8C: sensitive action; server requires Supabase Auth + active admin_users role.
+    if (!sessionStorage.getItem('supabase_access_token')) {
+      toast('Нужен е staging Supabase Auth вход (active admin_users роля) за publish/unpublish.', 'error');
+      return;
+    }
+    const action = next === 'published' ? 'publish' : 'unpublish';
     try {
-      await postsApi('PUT', { query: { id: post.id }, body: { status: next } });
+      await postsApi('PUT', { query: { id: post.id }, body: { status: next, action } });
       toast(next === 'published' ? 'Публикувана ✓' : 'Върната в чернова ✓', 'success');
       loaded.blog = false;
       await loadBlog();
