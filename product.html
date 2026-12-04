@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Product — 420 Beans</title>
+  <meta name="description" content="420 Beans specialty coffee product details.">
+  <meta property="og:type" content="product">
+  <meta name="theme-color" content="#1A1512">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=DM+Mono:wght@300;400&display=swap">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%98%95%3C/text%3E%3C/svg%3E">
+  <script src="https://js.stripe.com/v3/" defer></script>
+  <link rel="stylesheet" href="./style.css">
+  <style>
+    body{font-family:'DM Mono','Courier New',monospace}
+    h1,h2,h3,.nav-logo,.product-name,.cart-title,.footer-brand{font-family:'Playfair Display',Georgia,serif}
+    .pd-main{max-width:1180px;margin:0 auto;padding:120px 20px 64px}
+    .pd-breadcrumbs{font-size:12px;opacity:.7;margin-bottom:20px}
+    .pd-breadcrumbs a{color:inherit;text-decoration:none}
+    .pd-grid{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:start}
+    .pd-image{background:linear-gradient(160deg,#1A1512,#2C1810);border-radius:16px;min-height:360px;display:flex;align-items:center;justify-content:center;overflow:hidden}
+    .pd-image img{width:100%;height:100%;object-fit:cover;display:block}
+    .pd-region{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.7;margin:0 0 8px}
+    .pd-title{font-size:clamp(32px,5vw,56px);line-height:1.05;margin:0 0 12px}
+    .pd-notes{font-size:15px;line-height:1.7;opacity:.88;margin:0 0 16px}
+    .pd-meta{display:grid;gap:8px;margin:18px 0;font-size:13px}
+    .pd-meta div{padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+    .pd-meta span{opacity:.65;margin-right:8px}
+    .pd-price{font-size:28px;margin:18px 0 14px;font-family:'Playfair Display',Georgia,serif}
+    .pd-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+    .pd-actions .btn-checkout{max-width:260px;margin:0}
+    .pd-related{margin-top:64px}
+    .pd-related h2{font-size:28px;margin-bottom:20px}
+    .pd-related-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px}
+    .pd-rel-card{display:block;text-decoration:none;color:inherit;border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:16px;background:rgba(255,255,255,.02)}
+    .pd-rel-card:hover{background:rgba(255,255,255,.04)}
+    .pd-rel-name{font-family:'Playfair Display',Georgia,serif;font-size:20px;margin:0 0 6px}
+    .pd-rel-meta{font-size:12px;opacity:.7}
+    .pd-state{padding:40px 20px;text-align:center;border:1px solid rgba(255,255,255,.08);border-radius:16px}
+    @media (max-width:800px){.pd-grid{grid-template-columns:1fr;gap:24px}.pd-main{padding-top:100px}}
+  </style>
+</head>
+<body class="page-simple">
+  <div class="loader" id="checkoutLoader" aria-hidden="true">
+    <div class="loader-logo">420 <span>Beans</span></div>
+    <div class="loader-spinner"></div>
+    <p class="loader-text" id="loaderText">Redirecting to payment...</p>
+  </div>
+  <div class="error-banner" id="errorBanner"><span id="errorMsg">Payment error. Please try again.</span><button class="error-close" onclick="hideError()">×</button></div>
+  <div class="cursor" id="cursor"></div>
+  <div class="cursor-ring" id="cursorRing"></div>
+  <div class="overlay" id="overlay" onclick="closeCart()"></div>
+  <div class="toast" id="toast"></div>
+
+  <div class="cart-drawer" id="cartDrawer">
+    <div class="cart-header">
+      <div class="cart-title" data-i18n="cart.title">Your Cart</div>
+      <button class="cart-close" onclick="closeCart()">×</button>
+    </div>
+    <div class="cart-body" id="cartBody"><div class="cart-empty">Your cart is empty.<br>Discover our collection below.</div></div>
+    <div class="cart-footer" id="cartFooter" style="display:none">
+      <div class="cart-total"><span data-i18n="cart.total">Total</span><span class="cart-total-price" id="cartTotal">€0.00</span></div>
+      <button class="btn-checkout" id="checkoutBtn" onclick="startCheckout()" data-i18n="cart.checkout">Proceed to Checkout</button>
+    </div>
+  </div>
+
+  <button class="chat-launcher" id="chatLauncher" onclick="toggleChat()" aria-label="Coffee advisor chat" data-i18n-aria-label="chat.launcher" aria-controls="chatDrawer" aria-expanded="false">
+    <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+    <span class="chat-launcher-dot" id="chatLauncherDot"></span>
+  </button>
+  <div class="chat-drawer" id="chatDrawer" role="dialog" aria-modal="false" aria-labelledby="chatTitle">
+    <div class="chat-header">
+      <div class="chat-header-info"><span class="chat-avatar" aria-hidden="true">☕</span><div><div class="chat-title" id="chatTitle" data-i18n="chat.title">Coffee Advisor</div><div class="chat-subtitle" data-i18n="chat.subtitle">Ask me anything about coffee</div></div></div>
+      <button class="chat-close" onclick="closeChat()" aria-label="Close chat" data-i18n-aria-label="chat.close">×</button>
+    </div>
+    <div class="chat-body" id="chatBody"></div>
+    <div class="chat-input-row">
+      <input type="text" id="chatInput" class="chat-input" data-i18n-placeholder="chat.placeholder" data-i18n-aria-label="chat.inputLabel" aria-label="Message to the coffee advisor" placeholder="Ask about a coffee or a brew method..." maxlength="600" />
+      <button class="chat-send" id="chatSendBtn" onclick="sendChatMessage()" aria-label="Send message" data-i18n-aria-label="chat.send"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
+    </div>
+  </div>
+
+  <nav id="mainNav">
+    <a href="./index.html" class="nav-logo"><span class="brand-mark" aria-hidden="true"><svg width="44" height="44" viewBox="0 0 100 100" fill="none"><g class="ray"><line x1="50" y1="6" x2="50" y2="16"/><line x1="32" y1="10" x2="36" y2="19"/><line x1="68" y1="10" x2="64" y2="19"/><line x1="18" y1="20" x2="25" y2="27"/><line x1="82" y1="20" x2="75" y2="27"/><line x1="10" y1="36" x2="19" y2="40"/><line x1="90" y1="36" x2="81" y2="40"/></g><ellipse class="bean" cx="50" cy="62" rx="18" ry="24"/><path class="crack" d="M50 40 Q42 50 50 62 Q58 74 50 84"/></svg></span>420 <span>Beans</span></a>
+    <ul class="nav-links">
+      <li><a href="./index.html#shop" data-i18n="nav.shop">Shop</a></li>
+      <li><a href="./index.html#process" data-i18n="nav.process">Process</a></li>
+      <li><a href="./index.html#about" data-i18n="nav.about">About</a></li>
+      <li><a href="./blog.html">Blog</a></li>
+    </ul>
+    <div class="nav-right">
+      <div class="lang-switcher">
+        <button class="lang-btn" id="btnBG" onclick="setLang('bg')">БГ</button>
+        <button class="lang-btn active" id="btnEN" onclick="setLang('en')">EN</button>
+      </div>
+      <span class="nav-cart" onclick="openCart()"><span data-i18n="nav.cart">Cart</span>&thinsp;(<span id="cartCount">0</span>)<span class="cart-badge" id="cartBadge">0</span></span>
+    </div>
+  </nav>
+
+  <main class="pd-main" id="productDetailMain">
+    <div class="pd-breadcrumbs"><a href="./index.html">Home</a> / <a href="./index.html#shop">Shop</a> / <span id="pdCrumb">Product</span></div>
+    <div id="productDetail" class="pd-state">Loading product…</div>
+    <section class="pd-related" id="pdRelated" hidden>
+      <h2 id="pdRelatedTitle">Related products</h2>
+      <div class="pd-related-grid" id="pdRelatedGrid"></div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-top">
+      <div>
+        <div class="footer-brand"><span class="brand-mark" aria-hidden="true"><svg width="48" height="48" viewBox="0 0 100 100" fill="none"><g class="ray"><line x1="50" y1="6" x2="50" y2="16"/><line x1="32" y1="10" x2="36" y2="19"/><line x1="68" y1="10" x2="64" y2="19"/><line x1="18" y1="20" x2="25" y2="27"/><line x1="82" y1="20" x2="75" y2="27"/><line x1="10" y1="36" x2="19" y2="40"/><line x1="90" y1="36" x2="81" y2="40"/></g><ellipse class="bean" cx="50" cy="62" rx="18" ry="24"/><path class="crack" d="M50 40 Q42 50 50 62 Q58 74 50 84"/></svg></span>420 <span>Beans</span></div>
+        <p class="footer-tagline" data-i18n="footer.tagline">Specialty coffee with traceable single-farm origin. Roasted with obsession. Delivered with care.</p>
+      </div>
+      <div><p class="footer-col-title" data-i18n="footer.col1">Shop</p><ul class="footer-links"><li><a href="./index.html#shop" data-i18n="footer.allcoffee">All Coffee</a></li></ul></div>
+      <div><p class="footer-col-title" data-i18n="footer.col2">Learn</p><ul class="footer-links"><li><a href="./index.html#process" data-i18n="nav.process">Process</a></li><li><a href="./blog.html">Blog</a></li></ul></div>
+      <div><p class="footer-col-title" data-i18n="footer.col3">Info</p><ul class="footer-links"><li><a href="contact.html" data-i18n="footer.contact">Contact</a></li><li><a href="shipping.html" data-i18n="footer.shipping">Shipping Policy</a></li><li><a href="returns.html" data-i18n="footer.returns">Returns</a></li><li><a href="privacy.html" data-i18n="footer.privacy">Privacy Policy</a></li><li><a href="terms.html">Terms</a></li></ul></div>
+    </div>
+    <div class="footer-bottom"><p class="footer-copy" data-i18n="footer.copy">© 2024 420 Beans. All rights reserved.</p></div>
+  </footer>
+
+  <script src="./i18n.js"></script>
+  <script src="./lib/cart-utils.js"></script>
+  <script src="./script.js"></script>
+  <script>
+  (function(){
+    const params = new URLSearchParams(location.search);
+    const pid = String(params.get('id') || '').trim();
+    const root = document.getElementById('productDetail');
+    const crumb = document.getElementById('pdCrumb');
+    const relatedWrap = document.getElementById('pdRelated');
+    const relatedGrid = document.getElementById('pdRelatedGrid');
+    const relatedTitle = document.getElementById('pdRelatedTitle');
+
+    function esc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+    function fmt(cents){ const n=Math.round(Number(cents)); return '€' + ((Number.isFinite(n)?n:0)/100).toFixed(2); }
+    function getLang(){ return (localStorage.getItem('lang') || document.documentElement.lang || 'bg').toLowerCase().startsWith('bg') ? 'bg' : 'en'; }
+    function tr(bg,en){ return getLang()==='bg'?bg:en; }
+
+    function render(){
+      const catalog = window.CATALOG || {};
+      const p = catalog[pid];
+      const src = window._productSource || '';
+      if(!pid){
+        root.className = 'pd-state';
+        root.innerHTML = '<h1 style="margin:0 0 10px;font-family:Playfair Display,serif">'+esc(tr('Продуктът не е намерен','Product not found'))+'</h1><p style="opacity:.75;margin:0 0 16px">'+esc(tr('Липсва идентификатор на продукт.','Missing product id.'))+'</p><a class="btn-checkout" style="display:inline-block;text-decoration:none;max-width:260px" href="./index.html#shop">'+esc(tr('Към магазина','Back to shop'))+'</a>';
+        relatedWrap.hidden = true;
+        return;
+      }
+      if(!p){
+        const keys = Object.keys(catalog);
+        if(!keys.length && src !== 'unavailable'){
+          root.className = 'pd-state';
+          root.innerHTML = '<p style="opacity:.75;margin:0">'+esc(tr('Зареждане на продукта…','Loading product…'))+'</p>';
+          return;
+        }
+        root.className = 'pd-state';
+        root.innerHTML = '<h1 style="margin:0 0 10px;font-family:Playfair Display,serif">'+esc(tr('Продуктът не е намерен','Product not found'))+'</h1><p style="opacity:.75;margin:0 0 16px">'+esc(tr('Този продукт не е наличен или връзката е невалидна.','This product is unavailable or the link is invalid.'))+'</p><a class="btn-checkout" style="display:inline-block;text-decoration:none;max-width:260px" href="./index.html#shop">'+esc(tr('Към магазина','Back to shop'))+'</a>';
+        relatedWrap.hidden = true;
+        document.title = tr('Продукт не е намерен — 420 Beans','Product not found — 420 Beans');
+        return;
+      }
+      const lang = getLang();
+      const loc = lang==='bg' ? (p._bg||{}) : (p._en||{});
+      const name = loc.name || p[lang] || p.en || p.bg || pid;
+      const region = loc.region || '';
+      const notes = loc.notes || '';
+      const process = loc.process || '';
+      const roast = Number(p.roast)||0;
+      const price = Number(p.price)||0;
+      const p500 = Number(p.price_500)||price*2;
+      const p1000 = Number(p.price_1000)||price*4;
+      const img = (p.image && /^(https?:\/\/|\/(?!\/))/i.test(p.image)) ? p.image : '';
+      crumb.textContent = name;
+      document.title = name + ' — 420 Beans';
+      const metaDesc = [region, notes].filter(Boolean).join(' · ') || '420 Beans specialty coffee.';
+      let md = document.querySelector('meta[name="description"]'); if(md) md.setAttribute('content', metaDesc);
+      let can = document.querySelector('link[rel="canonical"]'); if(!can){ can=document.createElement('link'); can.rel='canonical'; document.head.appendChild(can); } can.href = location.origin + location.pathname + '?id=' + encodeURIComponent(pid);
+
+      const metaRows = [];
+      if(region) metaRows.push('<div><span>'+esc(tr('Регион','Region'))+'</span>'+esc(region)+'</div>');
+      if(process) metaRows.push('<div><span>'+esc(tr('Процес','Process'))+'</span>'+esc(process)+'</div>');
+      if(notes) metaRows.push('<div><span>'+esc(tr('Бележки','Notes'))+'</span>'+esc(notes)+'</div>');
+      if(roast>0) metaRows.push('<div><span>'+esc(tr('Печене','Roast'))+'</span>'+esc(roast)+' / 100</div>');
+
+      root.className = '';
+      root.innerHTML = '<div class="pd-grid">'+
+        '<div class="pd-image">'+(img?'<img src="'+esc(img)+'" alt="'+esc(name)+'" loading="eager">':'<div style="opacity:.5;font-size:13px">420 Beans</div>')+'</div>'+
+        '<div>'+
+          (region?'<p class="pd-region">'+esc(region)+'</p>':'')+
+          '<h1 class="pd-title">'+esc(name)+'</h1>'+
+          (notes?'<p class="pd-notes">'+esc(notes)+'</p>':'')+
+          (roast>0?'<div class="product-roast-bar"><span class="roast-label">'+esc(tr('Печене','Roast'))+'</span><div class="roast-track"><div class="roast-fill" style="width:'+Math.max(0,Math.min(100,roast))+'%"></div></div></div>':'')+
+          '<div class="weight-selector" id="pdWeight" style="margin-top:18px">'+
+            '<button class="weight-btn active" data-weight="250" data-price="'+price+'" onclick="pdSelectWeight(this)">250g</button>'+
+            '<button class="weight-btn" data-weight="500" data-price="'+p500+'" onclick="pdSelectWeight(this)">500g</button>'+
+            '<button class="weight-btn" data-weight="1000" data-price="'+p1000+'" onclick="pdSelectWeight(this)">1kg</button>'+
+          '</div>'+
+          '<div class="pd-price" id="pdPrice">'+fmt(price)+'</div>'+
+          '<div class="pd-actions"><button class="btn-checkout" id="pdAdd" type="button">'+esc(tr('Добави в количката','Add to cart'))+'</button><a class="btn-checkout" style="text-decoration:none;text-align:center;background:transparent;border:1px solid rgba(255,255,255,.2)" href="./index.html#shop">'+esc(tr('Назад към магазина','Back to shop'))+'</a></div>'+
+          (metaRows.length?'<div class="pd-meta">'+metaRows.join('')+'</div>':'')+
+        '</div>'+
+      '</div>';
+
+      window.pdSelectWeight = function(btn){
+        document.querySelectorAll('#pdWeight .weight-btn').forEach(b=>b.classList.remove('active'));
+        btn.classList.add('active');
+        const pr = Number(btn.getAttribute('data-price'))||0;
+        document.getElementById('pdPrice').textContent = fmt(pr);
+        window.selectedWeight = window.selectedWeight || {};
+        window.selectedWeight[pid] = { weight: Number(btn.getAttribute('data-weight'))||250, price: pr };
+      };
+      window.selectedWeight = window.selectedWeight || {};
+      window.selectedWeight[pid] = { weight: 250, price: price };
+      document.getElementById('pdAdd').addEventListener('click', function(){ if (typeof window.addToCart === 'function') window.addToCart(pid); });
+
+      // Related products (same category, different id)
+      const rel = Object.entries(catalog).filter(([id,cp]) => id !== pid && cp && cp.category === p.category).slice(0,3);
+      if(rel.length){
+        relatedTitle.textContent = tr('Свързани продукти','Related products');
+        relatedGrid.innerHTML = rel.map(([id,cp])=>{
+          const l = lang==='bg' ? (cp._bg||{}) : (cp._en||{});
+          const nm = l.name || cp[lang] || cp.en || id;
+          const rg = l.region || '';
+          return '<a class="pd-rel-card" href="product.html?id='+encodeURIComponent(id)+'"><p class="pd-rel-name">'+esc(nm)+'</p><div class="pd-rel-meta">'+esc(rg)+'</div></a>';
+        }).join('');
+        relatedWrap.hidden = false;
+      } else {
+        relatedWrap.hidden = true;
+      }
+    }
+
+    window.addEventListener('products:loaded', render);
+    window.addEventListener('storage', function(e){ if(e.key==='lang') render(); });
+    window.addEventListener('lang:changed', function(){ render(); });
+    // in case products already loaded
+    if(window.CATALOG && Object.keys(window.CATALOG).length) render();
+    // if catalog unavailable, render will show not-found after load; also listen for unavailable
+    let tries=0; const pollTimer=setInterval(function(){ tries++; const cat=window.CATALOG||{}; const src=window._productSource||''; if(cat[pid] || src==='unavailable' || (Object.keys(cat).length && !cat[pid]) || tries>40){ clearInterval(pollTimer); render(); } }, 250);
+  })();
+  </script>
+</body>
+</html>

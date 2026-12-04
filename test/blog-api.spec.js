@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 require("./__stubs/setup-module-load.cjs");
 vi.stubGlobal('mockRes', () => ({
   setHeader: vi.fn(),
@@ -16,6 +16,7 @@ function buildChain() {
     eq: vi.fn().mockReturnThis(),
     neq: vi.fn().mockReturnThis(),
     in: vi.fn().mockReturnThis(),
+    contains: vi.fn().mockReturnThis(),
     order: vi.fn().mockReturnThis(),
     limit: vi.fn().mockReturnThis(),
     range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
@@ -26,8 +27,7 @@ function buildChain() {
     or: vi.fn().mockReturnThis(),
     not: vi.fn().mockReturnThis(),
     maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
-    single: vi.fn(),
-    maybeSingle: vi.fn(),
+    single: vi.fn().mockResolvedValue({ data: null, error: null }),
   };
 }
 
@@ -84,6 +84,19 @@ describe("Blog API — Public GET", () => {
       (p) => p.status === "draft" || p.status === "archived"
     );
     expect(hasDraftOrArchived).toBe(false);
+  });
+
+  it("applies category and tag filters when provided", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [], error: null, count: 0 });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { category: "news", tag: "coffee" }, body: undefined }, res);
+
+    expect(chain.eq).toHaveBeenCalledWith("category", "news");
+    expect(chain.contains).toHaveBeenCalledWith("tags", ["coffee"]);
+    expect(res.status).toHaveBeenCalledWith(200);
   });
 });
 
@@ -365,6 +378,35 @@ describe("Blog API — POST Create Post (admin only)", () => {
 
     expect(res.status).toHaveBeenCalledWith(400);
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({ error: "Invalid translation_group_id format" }));
+  });
+
+  it("rejects duplicate locale within same translation group on POST", async () => {
+    setAuth(true);
+    const chain = buildChain();
+    // slug uniqueness check
+    chain.single.mockResolvedValueOnce({ data: null, error: null });
+    // group exists
+    chain.maybeSingle.mockResolvedValueOnce({ data: { id: "g1", locale: "en" }, error: null });
+    // locale conflict
+    chain.maybeSingle.mockResolvedValueOnce({ data: { id: "existing-bg", locale: "bg" }, error: null });
+    setClient(chain);
+
+    const res = mockRes();
+    await postsHandler(
+      {
+        method: "POST",
+        headers: { authorization: "Bearer admin-token" },
+        body: {
+          title: "BG duplicate",
+          slug: "bg-dup",
+          locale: "bg",
+          content: "Content",
+          translation_group_id: "11111111-1111-4111-8111-111111111111",
+        },
+      },
+      res
+    );
+    expect(res.status).toHaveBeenCalledWith(409);
   });
 
   it("allows standalone post with null translation_group_id", async () => {
@@ -730,6 +772,8 @@ describe("Blog API — Sprint 10B corrections", () => {
     const chain = {
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
+      neq: vi.fn().mockReturnThis(),
+      in: vi.fn().mockReturnThis(),
       order: vi.fn().mockReturnThis(),
       range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
       limit: vi.fn().mockReturnThis(),
@@ -890,6 +934,98 @@ describe("Blog API — Sprint 10B corrections", () => {
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
+  it("rejects duplicate locale within same translation group on PUT", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null } });
+    // post fetch
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null }, error: null });
+    // group exists
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "other", locale: "en" }, error: null });
+    // locale conflict exists
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "conflict", locale: "bg" }, error: null });
+    const res = await callPUT(srv, { translation_group_id: UUID });
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
+  it("rejects slug collision on PUT", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null, slug: "old-slug" } });
+    // post fetch
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null, slug: "old-slug" }, error: null });
+    // slug conflict
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "other" }, error: null });
+    const res = await callPUT(srv, { slug: "existing-slug" });
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
+  it("rejects locale change when existing translation group already has that locale", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" } });
+    // post fetch
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" }, error: null });
+    // slug conflict check (locale changes -> check runs) - no conflict
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    // tg locale conflict
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "other-en", locale: "en" }, error: null });
+    const res = await callPUT(srv, { locale: "en" });
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
+
+  it("allows unchanged slug on PUT without false collision", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null, slug: "same-slug" } });
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null, slug: "same-slug" }, error: null });
+    // slug conflict check returns no other post
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    // update ok
+    srv.from("posts").update.mockReturnThis();
+    srv.from("posts").eq.mockReturnThis();
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", locale: "bg", slug: "same-slug", title: "T" }, error: null });
+    const res = await callPUT(srv, { slug: "same-slug", title: "T" });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("rejects simultaneous locale+slug change when slug collides in target locale", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null, slug: "old" } });
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null, slug: "old" }, error: null });
+    // slug conflict in en locale
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "other" }, error: null });
+    const res = await callPUT(srv, { locale: "en", slug: "taken-in-en" });
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
+
+  it("allows removing translation_group_id on PUT", async () => {
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" } });
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" }, error: null });
+    // update ok
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", locale: "bg", translation_group_id: null, slug: "my-post" }, error: null });
+    const res = await callPUT(srv, { translation_group_id: null });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+
+  it("rejects translation_group_id reassignment when target group has locale conflict", async () => {
+    const TARGET_TG = "33333333-3333-4333-8333-333333333333";
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" } });
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" }, error: null });
+    // group exists
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "other", locale: "en" }, error: null });
+    // locale conflict in target group
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "conflict-bg", locale: "bg" }, error: null });
+    const res = await callPUT(srv, { translation_group_id: TARGET_TG });
+    expect(res.status).toHaveBeenCalledWith(409);
+  });
+
+  it("allows translation_group_id reassignment when target group is valid", async () => {
+    const TARGET_TG = "33333333-3333-4333-8333-333333333333";
+    const srv = mockSrv({ single: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" } });
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: UUID, slug: "my-post" }, error: null });
+    // group exists, no locale conflict
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: { id: "other-en", locale: "en" }, error: null });
+    srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", locale: "bg", translation_group_id: TARGET_TG, slug: "my-post" }, error: null });
+    const res = await callPUT(srv, { translation_group_id: TARGET_TG });
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
   it("existing authentication protections remain intact", async () => {
     mockSrv();
     setAuthSprint10B(false);
@@ -905,6 +1041,346 @@ describe("Blog API — Sprint 10B corrections", () => {
     mockSrv();
     const res = mockRes();
     await postsHandler({ method: "GET", headers: {}, query: { status: "draft" }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+});
+
+describe("Sprint 06I - Admin GET response minimization", () => {
+  beforeEach(() => { supabaseStub.__reset(); adminAuthStub.__reset(); });
+
+  it("admin list GET omits preview tokens, ai_metadata, actor IDs from response", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({
+      data: [{
+        id: VALID_POST_ID, title: "T", locale: "bg", status: "draft", slug: "t",
+        preview_token_hash: "secret-hash", preview_expires_at: "2026-12-04T00:00:00Z",
+        ai_metadata: { prompt: "x" }, created_by: "u1", updated_by: "u2", published_by: "u3",
+        ai_assisted: true, last_autosaved_at: "2026-12-03T00:00:00Z", deleted_at: null,
+        post_sources: [],
+      }],
+      error: null, count: 1,
+    });
+    setClient(chain); setAuth(true);
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer admin-token" }, query: { status: "all" }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const post = res.json.mock.calls[0][0].posts[0];
+    expect(post.preview_token_hash).toBeUndefined();
+    expect(post.preview_expires_at).toBeUndefined();
+    expect(post.ai_metadata).toBeUndefined();
+    expect(post.created_by).toBeUndefined();
+    expect(post.updated_by).toBeUndefined();
+    expect(post.published_by).toBeUndefined();
+    expect(post.ai_assisted).toBe(true);
+    expect(post.last_autosaved_at).toBe("2026-12-03T00:00:00Z");
+  });
+
+  it("admin single GET omits sensitive internal fields from response", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({
+      data: [{
+        id: VALID_POST_ID, title: "T", locale: "bg", status: "draft", slug: "t",
+        content: "<p>body</p>", excerpt: "e",
+        preview_token_hash: "secret-hash", preview_expires_at: "2026-12-04T00:00:00Z",
+        ai_metadata: { prompt: "x" }, created_by: "u1", updated_by: "u2", published_by: "u3",
+      }],
+      error: null, count: 1,
+    });
+    setClient(chain); setAuth(true);
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer admin-token" }, query: { id: VALID_POST_ID }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const post = res.json.mock.calls[0][0].posts[0];
+    expect(post.preview_token_hash).toBeUndefined();
+    expect(post.preview_expires_at).toBeUndefined();
+    expect(post.ai_metadata).toBeUndefined();
+    expect(post.created_by).toBeUndefined();
+    expect(post.updated_by).toBeUndefined();
+    expect(post.published_by).toBeUndefined();
+    expect(post.content).toBe("<p>body</p>");
+  });
+
+  it("admin GET projection does not select sensitive internal fields", async () => {
+    const chain = buildChain();
+    chain.range.mockResolvedValueOnce({ data: [], error: null, count: 0 });
+    setClient(chain); setAuth(true);
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer admin-token" }, query: { status: "all" }, body: undefined }, res);
+    const sel = chain.select.mock.calls[0]?.[0] || "";
+    expect(sel).not.toContain("preview_token_hash");
+    expect(sel).not.toContain("preview_expires_at");
+    expect(sel).not.toContain("ai_metadata");
+    expect(sel).not.toContain("created_by");
+    expect(sel).not.toContain("updated_by");
+    expect(sel).not.toContain("published_by");
+  });
+});
+
+describe("Sprint 06I - HMAC compat boundaries and sensitive action gating", () => {
+  const PID = "22222222-2222-4222-8222-222222222222";
+  beforeEach(() => { supabaseStub.__reset(); adminAuthStub.__reset(); });
+
+  function mockSrv(singleData) {
+    const chain = buildChain();
+    chain.single.mockResolvedValue({ data: singleData, error: null });
+    chain.range.mockResolvedValue({ data: [], error: null, count: 0 });
+    chain.insert.mockResolvedValue({ data: null, error: null });
+    chain.update.mockReturnThis();
+    chain.delete.mockReturnThis();
+    chain.eq.mockReturnThis();
+    chain.select.mockReturnThis();
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    const srv = { from: vi.fn(() => chain), auth: { getUser: vi.fn(async () => ({ data: { user: null }, error: { message: 'bad' } })) } };
+    supabaseStub.__setCreateClient(() => srv);
+    return { srv, chain };
+  }
+
+  function setVerifiedActor(role = 'owner', userId = 'owner-1') {
+    // Configure srv to return verified actor on auth.getUser + admin_users lookup
+  }
+
+  it("HMAC compat cannot publish (sensitive action requires Supabase Auth+role)", async () => {
+    const { srv, chain } = mockSrv({ id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null });
+    // no verified supabase actor
+    adminAuthStub.__setVerifyToken(() => true);
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer hmac" }, query: { id: PID }, body: { status: "published" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("HMAC compat cannot unpublish", async () => {
+    const { srv } = mockSrv({ id: PID, status: "published", published_at: "2026-01-01T00:00:00Z", locale: "bg", translation_group_id: null });
+    adminAuthStub.__setVerifyToken(() => true);
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer hmac" }, query: { id: PID }, body: { action: "unpublish" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("HMAC compat cannot schedule", async () => {
+    mockSrv({ id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null });
+    adminAuthStub.__setVerifyToken(() => true);
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer hmac" }, query: { id: PID }, body: { action: "schedule", scheduled_at: "2999-01-01T00:00:00Z" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("HMAC compat cannot archive", async () => {
+    mockSrv({ id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null });
+    adminAuthStub.__setVerifyToken(() => true);
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer hmac" }, query: { id: PID }, body: { action: "archive" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("HMAC compat cannot restore", async () => {
+    mockSrv({ id: PID, status: "archived", published_at: null, locale: "bg", translation_group_id: null, deleted_at: null });
+    adminAuthStub.__setVerifyToken(() => true);
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer hmac" }, query: { id: PID }, body: { action: "restore" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("HMAC compat cannot soft_delete", async () => {
+    mockSrv({ id: PID, status: "draft", locale: "bg" });
+    adminAuthStub.__setVerifyToken(() => true);
+    const res = mockRes();
+    await postsHandler({ method: "DELETE", headers: { authorization: "Bearer hmac" }, query: { id: PID } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("HMAC compat cannot revision_restore", async () => {
+    mockSrv({ id: PID, status: "draft", locale: "bg", translation_group_id: null, deleted_at: null });
+    adminAuthStub.__setVerifyToken(() => true);
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer hmac" }, query: { id: PID }, body: { action: "revision_restore", revision_id: "33333333-3333-4333-8333-333333333333" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+});
+
+describe("Sprint 06I - Supabase Auth RBAC and mutation boundaries", () => {
+  const PID = "22222222-2222-4222-8222-222222222222";
+  beforeEach(() => { supabaseStub.__reset(); adminAuthStub.__reset(); });
+
+  function setupSupabaseAuth({ role = 'owner', active = true, userId = 'u1', post = null } = {}) {
+    const chain = buildChain();
+    const defaultPost = post || { id: PID, status: "draft", published_at: null, locale: "bg", translation_group_id: null, title: "T", slug: "t", content: "c", excerpt: "e" };
+    // default single returns post; can be overridden by tests if needed
+    chain.single.mockResolvedValue({ data: defaultPost, error: null });
+    chain.range.mockResolvedValue({ data: [defaultPost], error: null, count: 1 });
+    chain.insert.mockImplementation((row) => { chain.__inserted = row; return chain; });
+    chain.update.mockImplementation((row) => { chain.__updated = row; return chain; });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+
+    const adminUsersChain = buildChain();
+    adminUsersChain.maybeSingle.mockResolvedValue({
+      data: active ? { user_id: userId, role, active: true } : null,
+      error: null,
+    });
+    // for .eq().eq().maybeSingle() pattern, return same chain
+    adminUsersChain.eq.mockReturnThis();
+    adminUsersChain.select.mockReturnThis();
+
+    const srv = {
+      from: vi.fn((table) => table === 'admin_users' ? adminUsersChain : chain),
+      auth: { getUser: vi.fn(async () => ({ data: { user: { id: userId } }, error: null })) },
+    };
+    supabaseStub.__setCreateClient(() => srv);
+    adminAuthStub.__setVerifyToken(() => false); // force Supabase Auth path
+    return { srv, chain, adminUsersChain, defaultPost };
+  }
+
+  it("inactive administrator is denied", async () => {
+    setupSupabaseAuth({ active: false });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer jwt" }, query: { status: "all" }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it("author cannot publish (insufficient role)", async () => {
+    setupSupabaseAuth({ role: 'author' });
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer jwt" }, query: { id: PID }, body: { status: "published" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("reviewer cannot publish", async () => {
+    setupSupabaseAuth({ role: 'reviewer' });
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer jwt" }, query: { id: PID }, body: { status: "published" } }, res);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it("owner can publish", async () => {
+    const { chain } = setupSupabaseAuth({ role: 'owner' });
+    // make update().eq() resolve
+    chain.eq.mockImplementation(() => chain);
+    chain.update.mockImplementation((row) => { chain.__updated = row; return chain; });
+    // single() is called multiple times: first fetch post, later fetch updated post
+    let singleCalls = 0;
+    chain.single.mockImplementation(async () => {
+      singleCalls++;
+      if (singleCalls === 1) return { data: { id: PID, status: 'draft', published_at: null, locale: 'bg', translation_group_id: null }, error: null };
+      return { data: { id: PID, status: 'published', published_at: '2026-01-01T00:00:00Z', locale: 'bg', translation_group_id: null, title: 'T' }, error: null };
+    });
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer jwt" }, query: { id: PID }, body: { status: "published" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("PUT/POST/DELETE responses do not expose sensitive internal fields", async () => {
+    const { chain } = setupSupabaseAuth({ role: 'owner' });
+    let singleCalls = 0;
+    chain.single.mockImplementation(async () => {
+      singleCalls++;
+      const base = { id: PID, status: 'draft', published_at: null, locale: 'bg', translation_group_id: null, title: 'T', slug: 't', content: 'c', excerpt: 'e',
+        preview_token_hash: 'hash', preview_expires_at: '2026-12-04T00:00:00Z', ai_metadata: {x:1}, created_by:'u1', updated_by:'u1', published_by:null };
+      if (singleCalls === 1) return { data: { ...base }, error: null }; // fetch existing
+      return { data: { ...base, status: 'published', published_at: '2026-01-01T00:00:00Z', published_by: 'u1' }, error: null };
+    });
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer jwt" }, query: { id: PID }, body: { status: "published" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const post = res.json.mock.calls[0][0].post;
+    expect(post.preview_token_hash).toBeUndefined();
+    expect(post.preview_expires_at).toBeUndefined();
+    expect(post.ai_metadata).toBeUndefined();
+    expect(post.created_by).toBeUndefined();
+    expect(post.updated_by).toBeUndefined();
+    expect(post.published_by).toBeUndefined();
+  });
+});
+
+describe("Blog API — Preview token (stateless signed)", () => {
+  const PID = "11111111-1111-1111-1111-111111111111";
+  const OLD_ENV = process.env;
+
+  beforeEach(() => {
+    process.env = { ...OLD_ENV, ADMIN_SESSION_SECRET: "test-secret-preview" };
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+  afterEach(() => { process.env = OLD_ENV; });
+
+  function setupSupabaseAuth({ role = 'owner', userId = 'u1', active = true } = {}) {
+    const chain = buildChain();
+    const defaultPost = { id: PID, status: 'draft', title: 'Draft', slug: 'draft', locale: 'bg', content: '<p>preview</p>', excerpt: 'e', published_at: null, scheduled_at: null, deleted_at: null, translation_group_id: null };
+    chain.single.mockResolvedValue({ data: { ...defaultPost }, error: null });
+    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    const adminUsersChain = buildChain();
+    adminUsersChain.maybeSingle.mockResolvedValue({ data: active ? { user_id: userId, role, active: true } : null, error: null });
+    adminUsersChain.eq.mockReturnThis();
+    adminUsersChain.select.mockReturnThis();
+    const srv = {
+      from: vi.fn((table) => table === 'admin_users' ? adminUsersChain : chain),
+      auth: { getUser: vi.fn(async () => ({ data: { user: { id: userId } }, error: null })) },
+    };
+    supabaseStub.__setCreateClient(() => srv);
+    adminAuthStub.__setVerifyToken(() => false);
+    return { srv, chain, defaultPost };
+  }
+
+  it("admin with preview role can create preview token", async () => {
+    setupSupabaseAuth({ role: 'owner' });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer jwt" }, query: { action: 'preview_token', id: PID }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const body = res.json.mock.calls[0][0];
+    expect(body.preview_token).toEqual(expect.any(String));
+    expect(body.expires_at).toEqual(expect.any(String));
+    expect(body.post_id).toBe(PID);
+  });
+
+  it("preview token creation requires admin auth", async () => {
+    setupSupabaseAuth({ role: 'owner' });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { action: 'preview_token', id: PID }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it("valid preview token allows public draft preview without admin auth", async () => {
+    const { chain } = setupSupabaseAuth({ role: 'owner' });
+    // create token as admin
+    const tokenRes = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer jwt" }, query: { action: 'preview_token', id: PID }, body: undefined }, tokenRes);
+    const token = tokenRes.json.mock.calls[0][0].preview_token;
+
+    // public preview request - no auth; supabaseAnon/srv are same stub in this setup
+    const draft = { id: PID, status: 'draft', title: 'Draft', slug: 'draft', locale: 'bg', content: '<p>preview</p>', excerpt: 'e', published_at: null, scheduled_at: null, deleted_at: null, translation_group_id: null, preview_token_hash: 'x', ai_metadata: {s:1}, created_by:'u1' };
+    chain.range.mockResolvedValueOnce({ data: [draft], error: null, count: 1 });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { id: PID, preview: token }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const post = res.json.mock.calls[0][0].posts[0];
+    expect(post.title).toBe('Draft');
+    expect(post.content).toBe('<p>preview</p>');
+    expect(post.preview_token_hash).toBeUndefined();
+    expect(post.ai_metadata).toBeUndefined();
+    expect(post.created_by).toBeUndefined();
+  });
+
+  it("invalid or mismatched preview token is rejected", async () => {
+    setupSupabaseAuth({ role: 'owner' });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { id: PID, preview: 'bad.token' }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it("preview token for different post is rejected", async () => {
+    const { chain } = setupSupabaseAuth({ role: 'owner' });
+    const tokenRes = mockRes();
+    await postsHandler({ method: "GET", headers: { authorization: "Bearer jwt" }, query: { action: 'preview_token', id: PID }, body: undefined }, tokenRes);
+    const token = tokenRes.json.mock.calls[0][0].preview_token;
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { id: "33333333-3333-4333-8333-333333333333", preview: token }, body: undefined }, res);
+    expect(res.status).toHaveBeenCalledWith(401);
+  });
+
+  it("expired preview token is rejected", async () => {
+    setupSupabaseAuth({ role: 'owner' });
+    const { createPreviewToken } = require('../lib/preview-token.js');
+    const { token } = createPreviewToken(PID, { ttlMs: 60_000, now: Date.now() - 120_000 });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { id: PID, preview: token }, body: undefined }, res);
     expect(res.status).toHaveBeenCalledWith(401);
   });
 });

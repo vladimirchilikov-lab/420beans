@@ -442,6 +442,9 @@
             <option value="en">English</option>
           </select>
           <button class="btn btn-secondary btn-sm" onclick="loadBlog()">↻ Обнови</button>
+          <button class="btn btn-secondary btn-sm" onclick="exportPostsJson()">Export JSON</button>
+          <button class="btn btn-secondary btn-sm" onclick="$id('posts-import-file').click()">Import JSON</button>
+          <input type="file" id="posts-import-file" accept="application/json,.json" style="display:none" onchange="importPostsJsonFile(event)">
           <button class="btn btn-primary btn-sm" onclick="openPostModal()">+ Нов пост</button>
         </div>
       </div>
@@ -702,8 +705,24 @@
         <input class="form-input" id="p-translation-group" placeholder="11111111-1111-1111-1111-111111111111" />
         <div class="form-hint">Свързва българската и английската версия. Остави празно за самостоятелен пост.</div>
       </div>
+
+
+      <div class="form-divider">Sources</div>
+      <div class="form-group" id="sources-section">
+        <div class="form-hint" id="sources-hint">Save the article first to manage sources.</div>
+        <div id="sources-list" style="display:flex;flex-direction:column;gap:8px;margin-top:8px"></div>
+        <div id="sources-add" style="display:none;margin-top:10px;gap:8px;flex-direction:column">
+          <input class="form-input" id="src-url" maxlength="1000" placeholder="https://source-url" />
+          <input class="form-input" id="src-title" maxlength="300" placeholder="Source title" />
+          <select class="form-input" id="src-type"><option value="article">article</option><option value="study">study</option><option value="video">video</option><option value="book">book</option><option value="website">website</option><option value="other">other</option></select>
+          <div style="display:flex;gap:8px"><button type="button" class="btn btn-secondary btn-sm" onclick="addPostSource()">Add source</button></div>
+        </div>
+      </div>
     </div>
+    <div id="post-recovery-banner" style="display:none;margin:0 20px 10px;padding:10px 12px;border:1px solid #c8a97a;border-radius:8px;background:#fff8ef;font-size:13px;line-height:1.45"></div>
+    <div id="post-autosave-status" style="margin:0 20px 8px;font-size:12px;opacity:.8;min-height:18px"></div>
     <div class="modal-footer">
+      <button class="btn btn-secondary" type="button" onclick="openDraftHistory()">History</button>
       <button class="btn btn-secondary" onclick="openPostPreview()">Преглед</button>
       <button class="btn btn-secondary" onclick="closePostModal()">Откажи</button>
       <button class="btn btn-primary" id="save-post-btn" onclick="savePost()">Запази чернова</button>
@@ -1653,6 +1672,222 @@ alter table site_content enable row level security;`;
     return data;
   }
 
+  async function sourcesApi(method = 'GET', { query = {}, body } = {}) {
+    const qs = new URLSearchParams();
+    Object.entries(query).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') qs.set(k, v); });
+    const url = '/api/sources' + (qs.toString() ? '?' + qs.toString() : '');
+    const blogToken = sessionStorage.getItem('supabase_access_token') || token;
+    const opts = { method, headers: { 'Authorization': 'Bearer ' + blogToken } };
+    if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+    const res = await fetch(url, opts);
+    let data = {};
+    try { data = await res.json(); } catch (_) {}
+    if (res.status === 401) { logout(true); throw new Error(data.error || 'Unauthorized'); }
+    if (!res.ok) { const err = new Error(data.error || ('Error ' + res.status)); err.status = res.status; throw err; }
+    return data;
+  }
+
+  let currentPostSources = [];
+  let editingSourceId = null;
+  let sourceActionInFlight = false;
+  const SOURCE_TYPES = ['article','study','video','book','website','other'];
+
+  function renderPostSources() {
+    const list = $id('sources-list');
+    if (!list) return;
+    if (!editingPostId) {
+      list.innerHTML = '';
+      $id('sources-hint').textContent = 'Save the article first to manage sources.';
+      $id('sources-add').style.display = 'none';
+      return;
+    }
+    $id('sources-hint').textContent = currentPostSources.length ? '' : 'No sources yet.';
+    $id('sources-add').style.display = 'flex';
+    list.innerHTML = currentPostSources.map(s => {
+      const sid = esc(s.id || '');
+      const url = esc(s.source_url || '');
+      const title = esc(s.source_title || s.source_url || '');
+      const type = esc(s.source_type || 'article');
+      if (String(editingSourceId) === String(s.id)) {
+        const opts = SOURCE_TYPES.map(t => '<option value="'+t+'"'+(t===s.source_type?' selected':'')+'>'+t+'</option>').join('');
+        return '<div style="border:1px solid rgba(200,240,74,.35);padding:10px;display:flex;flex-direction:column;gap:8px">' +
+          '<label class="form-label">Source URL</label><input class="form-input" id="edit-src-url-'+sid+'" maxlength="1000" value="'+url+'" />' +
+          '<label class="form-label">Source title</label><input class="form-input" id="edit-src-title-'+sid+'" maxlength="300" value="'+esc(s.source_title||'')+'" />' +
+          '<label class="form-label">Type</label><select class="form-input" id="edit-src-type-'+sid+'">'+opts+'</select>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="savePostSourceEdit(\''+sid+'\')">Save</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" onclick="cancelPostSourceEdit()">Cancel</button>' +
+          '</div></div>';
+      }
+      return '<div style="border:1px solid rgba(255,255,255,.12);padding:8px;display:flex;gap:8px;align-items:flex-start;justify-content:space-between">' +
+        '<div style="min-width:0"><div style="font-size:.8rem;opacity:.7">' + type + '</div>' +
+        '<a href="' + url + '" target="_blank" rel="noopener noreferrer" style="word-break:break-all">' + title + '</a>' +
+        (s.source_title ? '<div style="font-size:.8rem;opacity:.65;word-break:break-all">' + url + '</div>' : '') +
+        '</div>' +
+        '<div style="display:flex;gap:6px;flex-shrink:0">' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="editPostSource(\'' + sid + '\')">Edit</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" onclick="deletePostSource(\'' + sid + '\')">Remove</button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  async function loadPostSources(postId) {
+    if (!postId) { currentPostSources = []; editingSourceId = null; renderPostSources(); return; }
+    try {
+      const data = await sourcesApi('GET', { query: { post_id: postId } });
+      currentPostSources = Array.isArray(data.sources) ? data.sources : [];
+    } catch (e) {
+      currentPostSources = [];
+      toast('Sources load error: ' + e.message, 'error');
+    }
+    renderPostSources();
+  }
+
+  async function addPostSource() {
+    if (!editingPostId || sourceActionInFlight) return;
+    const source_url = $id('src-url').value.trim();
+    const source_title = $id('src-title').value.trim();
+    const source_type = $id('src-type').value;
+    if (!source_url) { toast('Source URL is required', 'error'); return; }
+    if (!/^https?:\/\//i.test(source_url)) { toast('Source URL must start with http:// or https://', 'error'); return; }
+    sourceActionInFlight = true;
+    try {
+      await sourcesApi('POST', { body: { post_id: editingPostId, source_url, source_title, source_type } });
+      $id('src-url').value = ''; $id('src-title').value = ''; $id('src-type').value = 'article';
+      await loadPostSources(editingPostId);
+      toast('Source added', 'success');
+    } catch (e) { toast('Source add error: ' + e.message, 'error'); }
+    finally { sourceActionInFlight = false; }
+  }
+
+  function editPostSource(id) {
+    if (!editingPostId) return;
+    editingSourceId = String(id);
+    renderPostSources();
+    const urlInput = $id('edit-src-url-' + id);
+    if (urlInput) urlInput.focus();
+  }
+
+  function cancelPostSourceEdit() {
+    editingSourceId = null;
+    renderPostSources();
+  }
+
+  async function savePostSourceEdit(id) {
+    if (!editingPostId || sourceActionInFlight) return;
+    const src = currentPostSources.find(s => String(s.id) === String(id));
+    if (!src) return;
+    const source_url = ($id('edit-src-url-' + id)?.value || '').trim();
+    const source_title = ($id('edit-src-title-' + id)?.value || '').trim();
+    const source_type = ($id('edit-src-type-' + id)?.value || 'article').trim();
+    if (!source_url) { toast('Source URL is required', 'error'); return; }
+    if (!/^https?:\/\//i.test(source_url)) { toast('Source URL must start with http:// or https://', 'error'); return; }
+    sourceActionInFlight = true;
+    try {
+      await sourcesApi('PUT', { body: { id: src.id, post_id: editingPostId, source_url, source_title, source_type } });
+      editingSourceId = null;
+      await loadPostSources(editingPostId);
+      toast('Source updated', 'success');
+    } catch (e) { toast('Source update error: ' + e.message, 'error'); }
+    finally { sourceActionInFlight = false; }
+  }
+
+  async function deletePostSource(id) {
+    if (!editingPostId || sourceActionInFlight) return;
+    if (!window.confirm('Remove this source?')) return;
+    sourceActionInFlight = true;
+    try {
+      await sourcesApi('DELETE', { query: { id, post_id: editingPostId } });
+      if (String(editingSourceId) === String(id)) editingSourceId = null;
+      await loadPostSources(editingPostId);
+      toast('Source removed', 'success');
+    } catch (e) { toast('Source remove error: ' + e.message, 'error'); }
+    finally { sourceActionInFlight = false; }
+  }
+
+  function downloadJson(filename, obj) {
+    const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async function exportPostsJson() {
+    try {
+      const statuses = ['draft','scheduled','published','archived'];
+      const byId = new Map();
+      for (const st of statuses) {
+        const data = await postsApi('GET', { query: { status: st, limit: 200 } });
+        for (const p of (data.posts || [])) { if (p && p.id && !byId.has(p.id)) byId.set(p.id, p); }
+      }
+      const items = Array.from(byId.values()).map(p => ({
+        id: p.id, locale: p.locale, slug: p.slug, title: p.title, content: p.content,
+        excerpt: p.excerpt, status: p.status, published_at: p.published_at,
+        translation_group_id: p.translation_group_id, tags: p.tags, category: p.category,
+        featured_image: p.featured_image, meta_description: p.meta_description,
+        author: p.author, created_at: p.created_at, updated_at: p.updated_at,
+        source_refs: p.source_refs || []
+      }));
+      downloadJson('420beans-posts-export-' + new Date().toISOString().slice(0,10) + '.json', {
+        exported_at: new Date().toISOString(),
+        source: '420beans-admin',
+        count: items.length,
+        posts: items
+      });
+      toast('Exported ' + items.length + ' posts', 'success');
+    } catch (e) { toast('Export failed: ' + (e.message || e), 'error'); }
+  }
+
+  async function importPostsJsonFile(event) {
+    const file = event && event.target && event.target.files && event.target.files[0];
+    if (event && event.target) event.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      let data;
+      try { data = JSON.parse(text); } catch (_) { toast('Invalid JSON file', 'error'); return; }
+      const items = Array.isArray(data) ? data : (Array.isArray(data.posts) ? data.posts : null);
+      if (!items) { toast('Import file must contain a posts array', 'error'); return; }
+      const existingIds = new Set((posts || []).map(p => String(p.id)));
+      const existingSlugLocale = new Set((posts || []).map(p => String(p.locale||'') + '::' + String(p.slug||'')));
+      const seenIds = new Set();
+      const seenSlugLocale = new Set();
+      let valid = 0, invalid = 0, dupId = 0, dupSlug = 0;
+      const errors = [];
+      for (let i=0;i<items.length;i++) {
+        const p = items[i];
+        const errs = [];
+        if (!p || typeof p !== 'object') { invalid++; errors.push('Item ' + (i+1) + ': not an object'); continue; }
+        const id = String(p.id || '').trim();
+        const locale = String(p.locale || '').trim();
+        const slug = String(p.slug || '').trim();
+        const title = String(p.title || '').trim();
+        if (!title) errs.push('missing title');
+        if (!locale) errs.push('missing locale');
+        if (!slug) errs.push('missing slug');
+        if (id && (seenIds.has(id) || existingIds.has(id))) { dupId++; errs.push('duplicate id'); }
+        const sl = locale + '::' + slug;
+        if (locale && slug && (seenSlugLocale.has(sl) || existingSlugLocale.has(sl))) { dupSlug++; errs.push('duplicate locale+slug'); }
+        if (id) seenIds.add(id);
+        if (locale && slug) seenSlugLocale.add(sl);
+        if (errs.length) { invalid++; errors.push('Item ' + (i+1) + ' (' + (slug||id||'?') + '): ' + errs.join(', ')); }
+        else valid++;
+      }
+      const summary = 'Import validation: ' + valid + ' valid, ' + invalid + ' invalid, ' + dupId + ' duplicate id, ' + dupSlug + ' duplicate locale+slug. No remote DB writes performed.';
+      const notice = $id('blog-notice');
+      if (notice) {
+        notice.innerHTML = '<div class="notice"><strong>Import validation (no DB writes)</strong><div style="margin-top:8px;white-space:pre-wrap">' +
+          esc(summary) + (errors.length ? '\n\n' + esc(errors.slice(0,20).join('\n')) + (errors.length>20?'\n...':'') : '') +
+          '</div><div class="form-hint" style="margin-top:8px">Actual import into remote DB is blocked in this sprint. Use this report to review/prepare data; import requires authorized DB write workflow.</div></div>';
+      }
+      toast('Import validated: ' + valid + ' valid, ' + invalid + ' invalid', invalid ? 'warn' : 'success');
+    } catch (e) { toast('Import failed: ' + (e.message || e), 'error'); }
+  }
+
   async function loadBlog() {
     const container = $id('blog-container');
     const notice = $id('blog-notice');
@@ -1776,6 +2011,11 @@ alter table site_content enable row level security;`;
   async function openPostModal(id) {
     resetPostForm();
     editingPostId = null;
+    lastLoadedServerUpdatedAt = '';
+    lastAutosavedHash = '';
+    pendingRecoverySnapshot = null;
+    showRecoveryBanner(null);
+    setAutosaveStatus('');
     $id('post-modal-title').textContent = 'Нов пост';
     setLocaleLocked(false);
     $id('p-locale-hint').textContent = 'Езикът се заключва след създаването, за да не се разместват преводите.';
@@ -1792,6 +2032,8 @@ alter table site_content enable row level security;`;
         $id('p-locale-hint').textContent = 'Езикът не се променя при редакция.';
         $id('save-post-btn').textContent = 'Запази промените';
         fillPostForm(post);
+        lastLoadedServerUpdatedAt = post.updated_at || post.created_at || '';
+        await loadPostSources(post.id);
       } catch (e) {
         toast('Грешка при зареждане: ' + e.message, 'error');
         return;
@@ -1799,22 +2041,25 @@ alter table site_content enable row level security;`;
     }
     $id('post-modal').classList.add('open');
     postDirty = false;
+    lastAutosavedHash = stableDraftHash({ postId: editingPostId || null, fields: currentPostFields() });
+    maybeShowRecoveryForCurrent();
+    setAutosaveStatus(editingPostId ? 'Draft loaded. Local autosave is active.' : 'New draft. Local autosave is active.');
   }
 
   function closePostModal(force) {
     if (!force && postDirty) {
-      if (!window.confirm('Има незапазени промени. Сигурен ли си, че искаш да затвориш без да ги запазиш?')) return;
+      try { persistLocalDraft('close-confirm'); } catch (_) {}
+      if (!window.confirm('Unsaved changes may be lost. Local autosave was kept. Close anyway?')) return;
     }
+    if (autosaveTimer) { clearTimeout(autosaveTimer); autosaveTimer = null; }
     $id('post-modal').classList.remove('open');
     editingPostId = null;
     postDirty = false;
+    lastLoadedServerUpdatedAt = '';
+    pendingRecoverySnapshot = null;
+    showRecoveryBanner(null);
+    setAutosaveStatus('');
   }
-
-  const BG_TRANSLIT = {
-    'а':'a','б':'b','в':'v','г':'g','д':'d','е':'e','ж':'zh','з':'z','и':'i','й':'y',
-    'к':'k','л':'l','м':'m','н':'n','о':'o','п':'p','р':'r','с':'s','т':'t','у':'u',
-    'ф':'f','х':'h','ц':'ts','ч':'ch','ш':'sh','щ':'sht','ъ':'a','ь':'','ю':'yu','я':'ya'
-  };
 
   function slugify(value) {
     return String(value || '')
@@ -1839,18 +2084,242 @@ alter table site_content enable row level security;`;
       .filter(Boolean);
   }
 
+  // --- Blog draft autosave/recovery (local only, no remote writes) ---
+  const BLOG_AUTOSAVE_PREFIX = '420beans.blog.draft.v1';
+  const BLOG_AUTOSAVE_LIMIT = 5;
+  let autosaveTimer = null;
+  let lastAutosavedHash = '';
+  let lastLoadedServerUpdatedAt = '';
+  let pendingRecoverySnapshot = null;
+
+  function blogDraftKey(postId, locale, tg) {
+    const id = String(postId || 'new').trim() || 'new';
+    const loc = (locale === 'en') ? 'en' : 'bg';
+    const group = String(tg || '').trim() || 'nogroup';
+    return BLOG_AUTOSAVE_PREFIX + ':' + id + ':' + loc + ':' + group;
+  }
+
+  function currentPostFields() {
+    return {
+      title: ($id('p-title').value || ''),
+      slug: ($id('p-slug').value || '').trim(),
+      locale: ($id('p-locale').value === 'en') ? 'en' : 'bg',
+      excerpt: ($id('p-excerpt').value || ''),
+      content: ($id('p-content').value || ''),
+      cover_image_url: ($id('p-cover').value || '').trim(),
+      tags: ($id('p-tags').value || ''),
+      seo_title: ($id('p-seo-title').value || ''),
+      seo_description: ($id('p-seo-desc').value || ''),
+      translation_group_id: ($id('p-translation-group').value || '').trim()
+    };
+  }
+
+  function stableDraftHash(obj) {
+    try { return JSON.stringify(obj); } catch (_) { return ''; }
+  }
+
+  function readDraftSnapshots(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter(x => x && typeof x === 'object' && typeof x.ts === 'number' && x.fields).slice(-BLOG_AUTOSAVE_LIMIT);
+    } catch (_) { return []; }
+  }
+
+  function writeDraftSnapshots(key, snapshots) {
+    try { localStorage.setItem(key, JSON.stringify((snapshots || []).slice(-BLOG_AUTOSAVE_LIMIT))); } catch (_) {}
+  }
+
+  function setAutosaveStatus(msg) {
+    const el = $id('post-autosave-status');
+    if (el) el.textContent = msg || '';
+  }
+
+  function fmtTs(ts) {
+    try { return new Date(ts).toLocaleString(); } catch (_) { return ''; }
+  }
+
+  function scheduleAutosave(reason) {
+    if (autosaveTimer) clearTimeout(autosaveTimer);
+    setAutosaveStatus((postDirty ? 'Unsaved changes. ' : '') + 'Autosave pending...');
+    autosaveTimer = setTimeout(() => { autosaveTimer = null; persistLocalDraft(reason || 'input'); }, 1500);
+  }
+
+  function persistLocalDraft(reason) {
+    try {
+      const fields = currentPostFields();
+      const hash = stableDraftHash({ postId: editingPostId || null, fields });
+      if (!hash) return;
+      if (hash === lastAutosavedHash && reason !== 'force') return;
+      const key = blogDraftKey(editingPostId, fields.locale, fields.translation_group_id);
+      const snaps = readDraftSnapshots(key);
+      const snap = { v:1, ts: Date.now(), postId: editingPostId || null, locale: fields.locale, translation_group_id: fields.translation_group_id, serverUpdatedAt: lastLoadedServerUpdatedAt || null, fields, hash };
+      const last = snaps[snaps.length - 1];
+      if (last && last.hash === hash) {
+        setAutosaveStatus('Local draft up to date (' + fmtTs(last.ts) + ').');
+        lastAutosavedHash = hash;
+        return;
+      }
+      snaps.push(snap);
+      writeDraftSnapshots(key, snaps);
+      lastAutosavedHash = hash;
+      setAutosaveStatus('Autosaved locally at ' + fmtTs(snap.ts) + '.');
+    } catch (e) {
+      setAutosaveStatus('Local autosave unavailable: ' + (e && e.message ? e.message : 'error'));
+    }
+  }
+
+  function clearDraftSnapshotsForCurrent() {
+    try {
+      const fields = currentPostFields();
+      const keys = [
+        blogDraftKey(editingPostId, fields.locale, fields.translation_group_id),
+        blogDraftKey(editingPostId, 'bg', fields.translation_group_id),
+        blogDraftKey(editingPostId, 'en', fields.translation_group_id),
+      ];
+      keys.forEach(k => { try { localStorage.removeItem(k); } catch (_) {} });
+    } catch (_) {}
+  }
+
+  function getRecoveryCandidate(postId, locale, tg, serverUpdatedAt) {
+    const key = blogDraftKey(postId, locale, tg);
+    const snaps = readDraftSnapshots(key);
+    if (!snaps.length) return null;
+    const latest = snaps[snaps.length - 1];
+    if (!latest || !latest.fields) return null;
+    const currentHash = stableDraftHash({ postId: postId || null, fields: {
+      title: $id('p-title').value || '', slug: ($id('p-slug').value || '').trim(), locale,
+      excerpt: $id('p-excerpt').value || '', content: $id('p-content').value || '',
+      cover_image_url: ($id('p-cover').value || '').trim(), tags: ($id('p-tags').value || ''),
+      seo_title: ($id('p-seo-title').value || ''), seo_description: ($id('p-seo-desc').value || ''),
+      translation_group_id: ($id('p-translation-group').value || '').trim()
+    }});
+    if (latest.hash === currentHash) return null;
+    // For existing posts: show if snapshot newer than serverUpdatedAt or serverUpdatedAt unknown but different.
+    if (postId && serverUpdatedAt) {
+      const serverTs = Date.parse(serverUpdatedAt);
+      if (!Number.isNaN(serverTs) && latest.ts <= serverTs) return null;
+    }
+    // For new posts: any different snapshot is a candidate.
+    return { key, snapshot: latest, snapshots: snaps };
+  }
+
+  function showRecoveryBanner(candidate) {
+    const el = $id('post-recovery-banner');
+    if (!el) return;
+    if (!candidate || !candidate.snapshot) { el.style.display = 'none'; el.innerHTML = ''; pendingRecoverySnapshot = null; return; }
+    pendingRecoverySnapshot = candidate;
+    const snap = candidate.snapshot;
+    const when = fmtTs(snap.ts);
+    el.style.display = 'block';
+    el.innerHTML = '<strong>Local draft found</strong> (' + esc(when) + '). '
+      + 'It may contain unsaved changes. '
+      + '<button type="button" class="btn btn-secondary btn-sm" id="recover-draft-btn">Restore local draft</button> '
+      + '<button type="button" class="btn btn-secondary btn-sm" id="discard-draft-btn">Discard local draft</button> '
+      + '<button type="button" class="btn btn-secondary btn-sm" id="dismiss-draft-btn">Keep both (dismiss)</button>';
+    const rb = $id('recover-draft-btn');
+    const db = $id('discard-draft-btn');
+    const kb = $id('dismiss-draft-btn');
+    if (rb) rb.onclick = () => restoreRecoverySnapshot();
+    if (db) db.onclick = () => discardRecoverySnapshot();
+    if (kb) kb.onclick = () => { showRecoveryBanner(null); setAutosaveStatus('Local draft kept. Current editor content unchanged.'); };
+  }
+
+  function restoreRecoverySnapshot() {
+    const cand = pendingRecoverySnapshot;
+    if (!cand || !cand.snapshot || !cand.snapshot.fields) return;
+    const f = cand.snapshot.fields;
+    $id('p-title').value = f.title || '';
+    $id('p-slug').value = f.slug || '';
+    $id('p-excerpt').value = f.excerpt || '';
+    $id('p-content').value = f.content || '';
+    $id('p-cover').value = f.cover_image_url || '';
+    $id('p-tags').value = f.tags || '';
+    $id('p-seo-title').value = f.seo_title || '';
+    $id('p-seo-desc').value = f.seo_description || '';
+    // do not override locked locale for existing post; for new post allow
+    if (!editingPostId) setPostLocale(f.locale === 'en' ? 'en' : 'bg');
+    if (!editingPostId) $id('p-translation-group').value = f.translation_group_id || '';
+    postDirty = true;
+    lastAutosavedHash = cand.snapshot.hash || '';
+    showRecoveryBanner(null);
+    setAutosaveStatus('Local draft restored (' + fmtTs(cand.snapshot.ts) + '). Review before saving.');
+    toast('Local draft restored. Review before saving.', 'warn');
+  }
+
+  function discardRecoverySnapshot() {
+    const cand = pendingRecoverySnapshot;
+    if (!cand) return;
+    try { localStorage.removeItem(cand.key); } catch (_) {}
+    showRecoveryBanner(null);
+    setAutosaveStatus('Local draft discarded.');
+    toast('Local draft discarded.', 'success');
+  }
+
+  function maybeShowRecoveryForCurrent() {
+    try {
+      const locale = ($id('p-locale').value === 'en') ? 'en' : 'bg';
+      const tg = ($id('p-translation-group').value || '').trim();
+      const cand = getRecoveryCandidate(editingPostId, locale, tg, lastLoadedServerUpdatedAt);
+      showRecoveryBanner(cand);
+    } catch (_) { showRecoveryBanner(null); }
+  }
+
+
+  function openDraftHistory() {
+    try {
+      const fields = currentPostFields();
+      const key = blogDraftKey(editingPostId, fields.locale, fields.translation_group_id);
+      const snaps = readDraftSnapshots(key);
+      if (!snaps.length) { toast('No local draft snapshots for this post/locale.', 'warn'); return; }
+      const lines = snaps.map((snp, i) => (i+1) + '. ' + fmtTs(snp.ts) + (i === snaps.length-1 ? ' (latest)' : '')).join('\n');
+      const pick = window.prompt('Local draft snapshots (newest last). Enter number to restore:\n' + lines + '\n\nRestore will replace current editor fields but will not save to server.', String(snaps.length));
+      if (pick === null) return;
+      const idx = parseInt(String(pick).trim(), 10) - 1;
+      if (Number.isNaN(idx) || idx < 0 || idx >= snaps.length) { toast('Invalid snapshot selection.', 'error'); return; }
+      if (!window.confirm('Restore snapshot from ' + fmtTs(snaps[idx].ts) + '? Current editor content will be replaced (unsaved).')) return;
+      pendingRecoverySnapshot = { key, snapshot: snaps[idx], snapshots: snaps };
+      restoreRecoverySnapshot();
+    } catch (e) {
+      toast('Could not open draft history: ' + (e && e.message ? e.message : 'error'), 'error');
+    }
+  }
+  let savePostInFlight = false;
+  async function reconcilePostSave({ wasEditing, editingId, payload }) {
+    try {
+      if (wasEditing && editingId) {
+        const data = await postsApi('GET', { query: { id: editingId } });
+        const p = Array.isArray(data.posts) ? data.posts[0] : null;
+        if (!p) return { ok: false };
+        const same = String(p.title||'') === String(payload.title||'')
+          && String(p.slug||'') === String(payload.slug||'')
+          && String(p.locale||'') === String(payload.locale||'')
+          && String(p.excerpt||'') === String(payload.excerpt||'')
+          && String(p.content||'') === String(payload.content||'')
+          && String(p.seo_title||'') === String(payload.seo_title||'')
+          && String(p.seo_description||'') === String(payload.seo_description||'');
+        return { ok: same, post: p };
+      }
+      const data = await postsApi('GET', { query: { status: 'all', locale: payload.locale, limit: 100 } });
+      const p = (Array.isArray(data.posts) ? data.posts : []).find(x => String(x.slug||'') === String(payload.slug||'') && String(x.locale||'') === String(payload.locale||''));
+      if (!p) return { ok: false };
+      const same = String(p.title||'') === String(payload.title||'') && String(p.status||'') === 'draft';
+      return { ok: same, post: p };
+    } catch (_) { return { ok: false }; }
+  }
+
   async function savePost() {
+    if (savePostInFlight) return;
     const title = $id('p-title').value.trim();
     const locale = $id('p-locale').value;
     const slug = $id('p-slug').value.trim() || slugify(title);
-
-    if (!title) { toast('Въведи заглавие', 'error'); return; }
-    if (!slug) { toast('Въведи адрес (slug) или го генерирай от заглавието', 'error'); return; }
+    if (!title) { toast('Title is required', 'error'); return; }
+    if (!slug) { toast('Slug is required or must be derivable from title', 'error'); return; }
 
     const payload = {
-      title,
-      slug,
-      locale,
+      title, slug, locale,
       excerpt: $id('p-excerpt').value.trim(),
       content: $id('p-content').value,
       cover_image_url: $id('p-cover').value.trim(),
@@ -1862,31 +2331,55 @@ alter table site_content enable row level security;`;
 
     const btn = $id('save-post-btn');
     const wasEditing = Boolean(editingPostId);
+    const editingId = editingPostId;
+    savePostInFlight = true;
     btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Запазване...';
+    btn.innerHTML = '<span class="spinner"></span> Saving...';
 
     try {
       if (editingPostId) {
-        // No status in the payload: editing never publishes or unpublishes by accident.
         await postsApi('PUT', { query: { id: editingPostId }, body: payload });
-        toast('Промените са запазени ✓', 'success');
+        toast('Post saved', 'success');
       } else {
-        payload.status = 'draft'; // AI/human drafts only; publishing is a separate action.
-        await postsApi('POST', { body: payload });
-        toast('Черновата е създадена ✓', 'success');
+        payload.status = 'draft';
+        const created = await postsApi('POST', { body: payload });
+        if (created && created.post && created.post.id) {
+          // clear autosave for "new" key before switching to real id
+          try { clearDraftSnapshotsForCurrent(); } catch (_) {}
+          editingPostId = created.post.id;
+        }
+        toast('Draft created', 'success');
       }
+      try { clearDraftSnapshotsForCurrent(); } catch (_) {}
+      postDirty = false;
       closePostModal(true);
       loaded.blog = false;
       await loadBlog();
     } catch (e) {
       if (e.status === 409) {
-        toast('Този адрес вече се използва за друг пост на същия език.', 'error');
+        toast('Slug conflict in this locale. Choose a different slug.', 'error');
       } else {
-        toast('Грешка: ' + e.message, 'error');
+        const ambiguous = !e.status || e.status >= 500 || /network|failed to fetch|timeout|abort/i.test(String(e.message || ''));
+        if (ambiguous) {
+          const rec = await reconcilePostSave({ wasEditing, editingId, payload });
+          if (rec.ok) {
+            try { clearDraftSnapshotsForCurrent(); } catch (_) {}
+            postDirty = false;
+            if (!wasEditing && rec.post && rec.post.id) editingPostId = rec.post.id;
+            closePostModal(true);
+            loaded.blog = false;
+            await loadBlog();
+            toast('Save confirmed after ambiguous response. Please verify content.', 'warn');
+            return;
+          }
+        }
+        try { persistLocalDraft('save-failed'); } catch (_) {}
+        toast('Save failed: ' + (e.message || 'Unknown error') + '. Editor content preserved; local draft autosaved. Please retry.', 'error');
       }
     } finally {
+      savePostInFlight = false;
       btn.disabled = false;
-      btn.textContent = wasEditing ? 'Запази промените' : 'Запази чернова';
+      btn.textContent = wasEditing ? 'Save changes' : 'Create draft';
     }
   }
 
@@ -1985,7 +2478,15 @@ ${safeCover ? `<img class="cover" src="${esc(safeCover)}" alt="">` : ''}
   // Unsaved-changes tracking inside the post editor.
   const postModalEl = $id('post-modal');
   if (postModalEl) {
-    postModalEl.addEventListener('input', () => { postDirty = true; }, true);
+    postModalEl.addEventListener('input', (ev) => {
+      if (!$id('post-modal').classList.contains('open')) return;
+      postDirty = true;
+      scheduleAutosave('input');
+    }, true);
+  window.addEventListener('beforeunload', (e) => {
+      try { if (postDirty && $id('post-modal').classList.contains('open')) persistLocalDraft('beforeunload'); } catch (_) {}
+      if (postDirty) { e.preventDefault(); e.returnValue = ''; }
+    });
   }
 </script>
 </body>

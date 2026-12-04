@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Blog — 420 Beans</title>
+<meta name="description" content="420 Beans journal: coffee, origin, process and brewing.">
+<link rel="canonical" href="https://420beans.com/blog.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Blog — 420 Beans">
+<meta property="og:description" content="420 Beans journal: coffee, origin, process and brewing.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Mono:wght@300;400&display=swap">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
+<link rel="stylesheet" href="./style.css">
+<style>
+body{font-family:'DM Mono',monospace;background:#0a0a0a;color:#f0ece4;margin:0}h1,h2,h3{font-family:'Playfair Display',serif}
+main{max-width:980px;margin:0 auto;padding:120px 24px 64px}a{color:#c8a96e}
+.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0 24px}
+.toolbar select,.toolbar button{background:#111;color:#f0ece4;border:1px solid rgba(240,236,228,.2);padding:8px 12px;font:inherit}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:24px;margin-top:24px}
+.card{border:1px solid rgba(240,236,228,.12);padding:16px;background:#111;text-decoration:none;color:inherit;display:block}
+.card img{width:100%;height:180px;object-fit:cover;background:#1a1a1a;margin-bottom:12px}
+.muted{opacity:.7;font-size:.85rem}.err{color:#ffb4b4}
+.pager{display:flex;gap:12px;align-items:center;margin-top:28px;flex-wrap:wrap}
+.pager button{background:#111;color:#f0ece4;border:1px solid rgba(240,236,228,.2);padding:8px 14px;font:inherit;cursor:pointer}
+.pager button:disabled{opacity:.4;cursor:not-allowed}
+</style>
+</head>
+<body class="page-simple">
+<nav id="mainNav"><a href="./" class="nav-logo">420 <span>Beans</span></a><div class="nav-right"><a href="./" class="btn-ghost">← Home</a></div></nav>
+<main>
+  <p class="status-eyebrow">Journal</p>
+  <h1 id="page-title">Blog</h1>
+  <div class="toolbar">
+    <label class="muted" for="locale">Language</label>
+    <select id="locale" aria-label="Language">
+      <option value="en">English</option>
+      <option value="bg">Български</option>
+    </select>
+    <button id="active-filter" type="button" style="display:none;background:#111;color:#f0ece4;border:1px solid rgba(240,236,228,.2);padding:8px 12px;font:inherit;cursor:pointer"></button>
+  </div>
+  <p class="muted" id="status" aria-live="polite">Loading posts...</p>
+  <div class="grid" id="posts"></div>
+  <div class="pager" id="pager" style="display:none">
+    <button id="prev" type="button">Previous</button>
+    <span class="muted" id="page-info"></span>
+    <button id="next" type="button">Next</button>
+  </div>
+</main>
+<footer class="page-footer"><p>© 2024 420 Beans. All rights reserved.</p></footer>
+<script>
+const LIMIT = 12;
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function safeUrl(u){u=String(u==null?'':u).trim(); return /^(https?:\/\/|\/(?!\/))/i.test(u)?u:'';}
+function getParams(){ const p=new URLSearchParams(location.search); return { locale: (p.get('locale')||((navigator.language||'en').toLowerCase().startsWith('bg')?'bg':'en')).toLowerCase()==='bg'?'bg':'en', page: Math.max(1, parseInt(p.get('page')||'1',10)||1), category:(p.get('category')||'').trim(), tag:(p.get('tag')||'').trim() }; }
+function setParams(locale,page,category='',tag=''){ const p=new URLSearchParams(location.search); p.set('locale',locale); p.set('page',String(page)); if(category) p.set('category',category); else p.delete('category'); if(tag) p.set('tag',tag); else p.delete('tag'); history.replaceState(null,'',location.pathname+'?'+p.toString()); }
+function uiText(locale){ return locale==='bg' ? {loading:'Зареждане...', empty:'Все още няма публикувани статии.', err:'Статиите не могат да се заредят.', prev:'Назад', next:'Напред', page:'Страница', clear:'Изчисти филтър'} : {loading:'Loading posts...', empty:'No published posts yet.', err:'Unable to load posts.', prev:'Previous', next:'Next', page:'Page', clear:'Clear filter'}; }
+async function load(){
+  const {locale,page,category,tag}=getParams();
+  const offset=(page-1)*LIMIT;
+  const status=document.getElementById('status'); const root=document.getElementById('posts'); const pager=document.getElementById('pager');
+  const t=uiText(locale);
+  document.documentElement.lang=locale;
+  document.getElementById('locale').value=locale;
+  document.getElementById('page-title').textContent=locale==='bg'?'Блог':'Blog';
+  document.getElementById('prev').textContent=t.prev; document.getElementById('next').textContent=t.next;
+  const active=document.getElementById('active-filter');
+  if(active){ if(category||tag){ active.style.display='inline-flex'; active.textContent=(category?('Category: '+category):('Tag: '+tag))+' ×'; active.onclick=()=>{ setParams(locale,1,'',''); load(); }; } else { active.style.display='none'; active.onclick=null; } }
+  status.textContent=t.loading; status.className='muted'; root.innerHTML=''; pager.style.display='none';
+  try{
+    let url='/api/posts?locale='+encodeURIComponent(locale)+'&limit='+LIMIT+'&offset='+offset;
+    if(category) url += '&category='+encodeURIComponent(category);
+    if(tag) url += '&tag='+encodeURIComponent(tag);
+    const r=await fetch(url,{headers:{'Accept':'application/json'}});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ status.textContent=t.err; status.className='err'; return; }
+    const posts=Array.isArray(data.posts)?data.posts:[];
+    if(!posts.length){ const filtered=!!(category||tag); status.textContent = filtered ? (locale==='bg'?'Няма статии за този филтър.':'No posts match this filter.') : (page>1 ? t.err : t.empty); status.className = (filtered||page>1) ? 'muted' : 'muted'; return; }
+    status.textContent='';
+    root.innerHTML=posts.map(p=>{
+      const img=safeUrl(p.cover_image_url); const slug=encodeURIComponent(p.slug||'');
+      const title=esc(p.title||'Untitled'); const excerpt=esc(p.excerpt||'');
+      const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
+      return `<a class="card" href="post.html?slug=${slug}&locale=${encodeURIComponent(p.locale||locale)}">
+        ${img?`<img src="${esc(img)}" alt="${esc(p.cover_alt||p.title||'')}" loading="lazy">`:''}
+        <div class="muted">${esc(date)}</div>
+        <h3>${title}</h3>
+        <p>${excerpt}</p>
+      </a>`;
+    }).join('');
+    const hasNext = posts.length === LIMIT;
+    pager.style.display='flex';
+    document.getElementById('prev').disabled = page<=1;
+    document.getElementById('next').disabled = !hasNext;
+    document.getElementById('page-info').textContent = t.page + ' ' + page;
+  }catch(e){ status.textContent=t.err; status.className='err'; }
+}
+document.getElementById('locale').addEventListener('change', e=>{ const p=getParams(); setParams(e.target.value,1,p.category,p.tag); load(); });
+document.getElementById('prev').addEventListener('click', ()=>{ const p=getParams(); if(p.page>1){ setParams(p.locale,p.page-1,p.category,p.tag); load(); } });
+document.getElementById('next').addEventListener('click', ()=>{ const p=getParams(); setParams(p.locale,p.page+1,p.category,p.tag); load(); });
+load();
+</script>
+</body>
+</html>

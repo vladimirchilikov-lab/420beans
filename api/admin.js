@@ -1,10 +1,12 @@
 const { createClient } = require('@supabase/supabase-js');
 const { isConfigured, verifyToken, bearer, parseBody } = require('../lib/admin-auth');
+const { rateLimit } = require('../lib/rate-limit');
 
 const BUCKET = 'products';
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
 const IMAGE_TYPES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const ORDER_STATUSES = ['paid', 'shipped', 'completed', 'cancelled', 'refunded'];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /* ───────── помощни функции за проверка на входа ───────── */
 
@@ -40,6 +42,35 @@ function intInRange(v, min, max, fallback) {
   const n = Math.round(Number(v));
   if (!isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
+}
+
+async function verifyAdmin(req, supabase) {
+  const token = bearer(req);
+  if (!token) return { ok: false, reason: 'missing' };
+
+  // HMAC compat (existing admin password session)
+  try {
+    if (isConfigured() && verifyToken(token)) return { ok: true, mode: 'hmac-compat' };
+  } catch (_) {}
+
+  // Supabase Auth + active admin_users role
+  try {
+    if (supabase && supabase.auth && typeof supabase.auth.getUser === 'function') {
+      const { data, error } = await supabase.auth.getUser(token);
+      const user = data && data.user;
+      if (!error && user && user.id) {
+        const { data: admin } = await supabase
+          .from('admin_users')
+          .select('user_id, role, active')
+          .eq('user_id', user.id)
+          .eq('active', true)
+          .maybeSingle();
+        if (admin && admin.active) return { ok: true, mode: 'supabase-auth', role: admin.role, userId: user.id };
+      }
+    }
+  } catch (_) {}
+
+  return { ok: false, reason: 'invalid' };
 }
 
 /* ───────── продукти ───────── */
@@ -149,19 +180,27 @@ module.exports = async (req, res) => {
 
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
+  const rl = rateLimit(req, { limit: 30, windowMs: 60 * 1000 });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
+    return res.status(429).json({ error: 'Too many requests' });
+  }
+
   if (!isConfigured()) {
     return res.status(503).json({ error: 'not_configured', message: 'ADMIN_PASSWORD не е зададена във Vercel.' });
-  }
-  if (!verifyToken(bearer(req))) {
-    return res.status(401).json({ error: 'unauthorized', message: 'Сесията е изтекла. Влез отново.' });
   }
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
     return res.status(500).json({ error: 'Missing SUPABASE env variables' });
   }
 
   const supabase = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY);
+  const auth = await verifyAdmin(req, supabase);
+  if (!auth.ok) {
+    return res.status(401).json({ error: 'unauthorized', message: 'Сесията е изтекла. Влез отново.' });
+  }
+
   const body = parseBody(req);
-  const action = body.action;
+  const action = body && typeof body.action === 'string' ? body.action : '';
 
   try {
     switch (action) {
@@ -182,6 +221,8 @@ module.exports = async (req, res) => {
         const payload = buildProductPayload(body.product || {}, schema.productsExtended);
         const id = body.product && body.product.id;
 
+        if (id && !UUID_RE.test(String(id))) throw new HttpError(400, 'Невалиден id');
+
         let result;
         if (id) {
           result = await supabase.from('products').update(payload).eq('id', id).select().single();
@@ -198,9 +239,15 @@ module.exports = async (req, res) => {
 
       case 'products.delete': {
         if (!body.id) throw new HttpError(400, 'Липсва id');
-        const { error } = await supabase.from('products').delete().eq('id', body.id);
-        if (error) throw error;
-        return res.status(200).json({ ok: true });
+        if (!UUID_RE.test(String(body.id))) throw new HttpError(400, 'Невалиден id');
+        // No hard-delete for important business records. Soft-deactivate when possible.
+        const schema = await schemaStatus(supabase);
+        if (schema.productsExtended) {
+          const { error } = await supabase.from('products').update({ active: false }).eq('id', body.id);
+          if (error) throw error;
+          return res.status(200).json({ ok: true, softDeleted: true });
+        }
+        throw new HttpError(409, 'Hard delete disabled; schema does not support active flag');
       }
 
       case 'content.get': {
@@ -242,6 +289,7 @@ module.exports = async (req, res) => {
 
       case 'orders.setStatus': {
         if (!body.id) throw new HttpError(400, 'Липсва id');
+        if (!UUID_RE.test(String(body.id))) throw new HttpError(400, 'Невалиден id');
         if (!ORDER_STATUSES.includes(body.status)) throw new HttpError(400, 'Невалиден статус');
         const { error } = await supabase.from('orders').update({ status: body.status }).eq('id', body.id);
         if (error) throw error;

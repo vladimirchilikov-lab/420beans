@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const { toLatin } = require('../lib/translit');
+const { rateLimit } = require('../lib/rate-limit');
 const fs = require('fs');
 const path = require('path');
 
@@ -67,6 +68,13 @@ module.exports = async (req, res) => {
     if (req.method === 'OPTIONS') {
       return res.status(200).end();
     }
+    if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
+
+    const rl = rateLimit(req, { limit: 60, windowMs: 60 * 1000 });
+    if (!rl.allowed) {
+      res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
+      return res.status(429).json({ error: 'Too many requests' });
+    }
 
     const configured = !!(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY);
 
@@ -99,7 +107,7 @@ module.exports = async (req, res) => {
       });
       const products = loadStaticProducts();
       console.log('Products source: fallback (supabase error), count=', products.length);
-      return res.status(200).json({ products, source: 'fallback', reason: 'supabase_error', error: error.message });
+      return res.status(200).json({ products, source: 'fallback', reason: 'supabase_error' });
     }
 
     const rows = (data || [])
@@ -120,7 +128,7 @@ module.exports = async (req, res) => {
     try {
       const products = loadStaticProducts();
       console.log('Products source: fallback (unexpected error), count=', products.length);
-      return res.status(200).json({ products, source: 'fallback', reason: 'unexpected_error', error: String(err && err.message || err) });
+      return res.status(200).json({ products, source: 'fallback', reason: 'unexpected_error' });
     } catch (e) {
       return res.status(500).json({ error: 'Failed to load products' });
     }

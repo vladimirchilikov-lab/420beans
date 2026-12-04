@@ -1,9 +1,10 @@
 const { verifyToken } = require('../lib/admin-auth');
 const { rateLimit } = require('../lib/rate-limit');
 const { sanitizeText, sanitizeRichContent, isSafeUrl, hasDangerousContent } = require('../lib/sanitize');
+const { createPreviewToken, verifyPreviewToken } = require('../lib/preview-token');
 const {
   ALLOWED_STATUSES, requireRole, isValidScheduledAt, toPublicPost,
-  stripSensitive, makeRequestId, isPubliclyVisible,
+  toAdminPost, makeRequestId, isPubliclyVisible,
 } = require('../lib/blog-workflow');
 
 let createClientFn = null;
@@ -143,7 +144,8 @@ module.exports = async (req, res) => {
   // GET — ПУБЛИЧНИ И АДМИНИСТРАТИВНИ ПУБЛИКАЦИИ
   // -----------------------------------------------------
   if (req.method === 'GET') {
-    const { locale, slug, id, limit = 20, offset = 0, status } = req.query || {};
+    const { locale, slug, id, limit = 20, offset = 0, status, action, preview: previewTokenRaw, preview_token: previewTokenAlias, category, tag } = req.query || {};
+    const previewToken = typeof previewTokenRaw === 'string' && previewTokenRaw ? previewTokenRaw : (typeof previewTokenAlias === 'string' ? previewTokenAlias : '');
 
     if (locale && locale !== 'bg' && locale !== 'en') {
       return res.status(400).json({ error: 'Invalid locale. Use "bg" or "en".' });
@@ -163,7 +165,34 @@ module.exports = async (req, res) => {
     // never sees drafts/scheduled-future/archived/deleted.
     const authResult = await verifyAdminAuth();
     const isAdmin = authResult.valid;
-    if (!authResult.valid) {
+
+    // Admin-only: generate a stateless signed preview token for a specific post.
+    if (action === 'preview_token') {
+      if (!isAdmin) return res.status(401).json({ error: authErrorMessage(authResult) });
+      if (!id) return res.status(400).json({ error: 'id is required for preview token' });
+      const actor = await resolveActor(authResult);
+      const previewAuthz = requireRole(actor, 'preview');
+      if (!previewAuthz.ok) return res.status(previewAuthz.status || 403).json({ error: previewAuthz.error });
+      try {
+        const { token, expiresAt } = createPreviewToken(id);
+        return res.status(200).json({ preview_token: token, expires_at: expiresAt, post_id: id });
+      } catch (e) {
+        return res.status(503).json({ error: 'Preview token unavailable' });
+      }
+    }
+
+    const isPreviewRequest = Boolean(previewToken && id);
+    if (isPreviewRequest) {
+      const rl = rateLimit(req, { limit: 30, windowMs: 60 * 1000 });
+      if (!rl.allowed) {
+        res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
+        return res.status(429).json({ error: 'Too many requests' });
+      }
+      const pv = verifyPreviewToken(previewToken, id);
+      if (!pv.ok) return res.status(401).json({ error: 'Invalid or expired preview token' });
+    }
+
+    if (!authResult.valid && !isPreviewRequest) {
       const rl = rateLimit(req, { limit: 60, windowMs: 60 * 1000 });
       if (!rl.allowed) {
         res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
@@ -177,14 +206,15 @@ module.exports = async (req, res) => {
     // Determine client and SELECT projection based on authorization.
     // Lists stay light; fetching one post (by slug or id) includes the body so
     // public article pages and the admin editor can render it.
-    const client = isAdmin ? supabaseSrv : supabaseAnon;
+    const client = (isAdmin || isPreviewRequest) ? supabaseSrv : supabaseAnon;
     const singleFields = 'excerpt, content';
     const sharedFields = 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, updated_at, translation_group_id, scheduled_at, category, author_name, cover_alt, og_image_url';
-    // Admin projection adds internal fields; these are NEVER returned publicly.
-    const adminListFields = sharedFields + ', created_by, updated_by, published_by, ai_assisted, ai_metadata, preview_token_hash, preview_expires_at, last_autosaved_at, deleted_at, post_sources(post_id, source_url, source_title, source_type)';
+    // Admin projection: keep CMS-operational fields; sensitive internal fields
+    // (preview tokens, ai_metadata, actor IDs) are redacted from responses below.
+    const adminListFields = sharedFields + ', ai_assisted, last_autosaved_at, deleted_at, post_sources(post_id, source_url, source_title, source_type)';
     const publicListFields = sharedFields;
-    const isSingle = Boolean(slug || id);
-    let selectQuery = isAdmin ? adminListFields : publicListFields;
+    const isSingle = Boolean(slug || id || isPreviewRequest);
+    let selectQuery = (isAdmin && !isPreviewRequest) ? adminListFields : publicListFields;
     if (isSingle) selectQuery += ', ' + singleFields;
 
     const pageLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
@@ -206,6 +236,15 @@ module.exports = async (req, res) => {
       query = query.eq('id', id);
     }
 
+    if (category) {
+      const safeCategory = sanitizeText(category, 80);
+      if (safeCategory) query = query.eq('category', safeCategory);
+    }
+    if (tag) {
+      const safeTag = sanitizeText(tag, 80);
+      if (safeTag) query = query.contains('tags', [safeTag]);
+    }
+
     let statusFilter = '';
 
     if (status && status !== 'all') {
@@ -215,6 +254,7 @@ module.exports = async (req, res) => {
         statusFilter = status;
       }
     }
+    if (isPreviewRequest) statusFilter = '';
 
     // normal reads exclude soft-deleted; admin trash view requires deleted_at
     if (status === 'deleted' && isAdmin) {
@@ -224,7 +264,7 @@ module.exports = async (req, res) => {
       if (statusFilter) query = query.eq('status', statusFilter);
     }
 
-    if (!isAdmin) {
+    if (!isAdmin && !isPreviewRequest) {
       // public: published OR scheduled-and-due; never future-scheduled/draft/archived
       const nowIso = new Date().toISOString();
       query = query.or(`status.eq.published,and(status.eq.scheduled,scheduled_at.lte.${nowIso})`);
@@ -252,8 +292,10 @@ module.exports = async (req, res) => {
 
     const raw = data || [];
     let out;
-    if (isAdmin) {
-      out = raw; // admin-only fields; raw preview tokens are never stored/returned
+    if (isPreviewRequest) {
+      out = raw.map(p => toPublicPost(p, { single: true }));
+    } else if (isAdmin) {
+      out = raw.map(p => toAdminPost(p, { single: isSingle }));
     } else {
       out = raw
         .filter(p => isPubliclyVisible(p))
@@ -341,9 +383,19 @@ module.exports = async (req, res) => {
         .select('id, locale')
         .eq('translation_group_id', translation_group_id)
         .limit(1)
-        .single();
+        .maybeSingle();
       if (!groupCheck) {
         return res.status(400).json({ error: 'Invalid translation group' });
+      }
+      const { data: localeConflict } = await supabaseSrv
+        .from('posts')
+        .select('id, locale')
+        .eq('translation_group_id', translation_group_id)
+        .eq('locale', locale)
+        .limit(1)
+        .maybeSingle();
+      if (localeConflict) {
+        return res.status(409).json({ error: 'A post with this locale already exists in the translation group' });
       }
       finalTranslationGroupId = translation_group_id;
     }
@@ -412,7 +464,7 @@ module.exports = async (req, res) => {
       await supabaseSrv.from('post_sources').insert(sourcesToInsert);
     }
 
-    return res.status(201).json({ post: data, sources_saved: safeSources.length || 0 });
+    return res.status(201).json({ post: toAdminPost(data, { single: true }), sources_saved: safeSources.length || 0 });
   }
 
   // -----------------------------------------------------
@@ -496,7 +548,7 @@ module.exports = async (req, res) => {
 
       const { data: restored, error: fetchError } = await supabaseSrv.from('posts').select().eq('id', targetId).single();
       if (fetchError) return res.status(500).json({ error: 'Failed to fetch restored post' });
-      return res.status(200).json({ post: restored });
+      return res.status(200).json({ post: toAdminPost(restored, { single: true }) });
     }
 
     // Explicitly handle invalid status values using existing validation
@@ -534,6 +586,24 @@ module.exports = async (req, res) => {
     });
     if (safeUpdates.title !== undefined) safeUpdates.title = sanitizeText(safeUpdates.title, 200);
     if (safeUpdates.slug !== undefined) safeUpdates.slug = sanitizeText(safeUpdates.slug, 120).toLowerCase().replace(/[^a-z0-9-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    if (safeUpdates.locale !== undefined) {
+      safeUpdates.locale = sanitizeText(safeUpdates.locale, 10).toLowerCase();
+      if (!['bg', 'en'].includes(safeUpdates.locale)) return res.status(400).json({ error: 'locale must be "bg" or "en"' });
+    }
+    if (safeUpdates.slug !== undefined && !safeUpdates.slug) return res.status(400).json({ error: 'slug is required' });
+    const effectiveLocaleForSlug = safeUpdates.locale || postData.locale;
+    const effectiveSlug = safeUpdates.slug !== undefined ? safeUpdates.slug : postData.slug;
+    if (safeUpdates.slug !== undefined || safeUpdates.locale !== undefined) {
+      const { data: slugConflict } = await supabaseSrv
+        .from('posts')
+        .select('id')
+        .eq('slug', effectiveSlug)
+        .eq('locale', effectiveLocaleForSlug)
+        .neq('id', postId || postData.id)
+        .limit(1)
+        .maybeSingle();
+      if (slugConflict) return res.status(409).json({ error: 'A post with this slug already exists in the same language' });
+    }
     if (safeUpdates.excerpt !== undefined) safeUpdates.excerpt = sanitizeText(safeUpdates.excerpt, 500);
     if (safeUpdates.content !== undefined) safeUpdates.content = sanitizeRichContent(safeUpdates.content, 100000);
     if (safeUpdates.seo_title !== undefined) safeUpdates.seo_title = sanitizeText(safeUpdates.seo_title, 120);
@@ -571,11 +641,36 @@ module.exports = async (req, res) => {
           .select('id, locale')
           .eq('translation_group_id', tg)
           .limit(1)
-          .single();
+          .maybeSingle();
         if (!groupCheck) {
           return res.status(400).json({ error: 'Invalid translation group' });
         }
+        const effectiveLocale = safeUpdates.locale || postData.locale;
+        const { data: localeConflict } = await supabaseSrv
+          .from('posts')
+          .select('id, locale')
+          .eq('translation_group_id', tg)
+          .eq('locale', effectiveLocale)
+          .neq('id', postId || postData.id)
+          .limit(1)
+          .maybeSingle();
+        if (localeConflict) {
+          return res.status(409).json({ error: 'A post with this locale already exists in the translation group' });
+        }
         safeUpdates.translation_group_id = tg;
+      }
+    } else if (safeUpdates.locale !== undefined && postData.translation_group_id) {
+      const tg = postData.translation_group_id;
+      const { data: localeConflict } = await supabaseSrv
+        .from('posts')
+        .select('id, locale')
+        .eq('translation_group_id', tg)
+        .eq('locale', safeUpdates.locale)
+        .neq('id', postId || postData.id)
+        .limit(1)
+        .maybeSingle();
+      if (localeConflict) {
+        return res.status(409).json({ error: 'A post with this locale already exists in the translation group' });
       }
     }
 
@@ -693,7 +788,7 @@ module.exports = async (req, res) => {
       return res.status(500).json({ error: 'Failed to fetch updated post' });
     }
 
-    return res.status(200).json({ post: data });
+    return res.status(200).json({ post: toAdminPost(data, { single: true }) });
   }
 
   // -----------------------------------------------------

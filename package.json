@@ -10,7 +10,10 @@
     "test:watch": "vitest --config vitest.node.config.mjs",
     "test:workers": "vitest run",
     "check:encoding": "node scripts/check-encoding.mjs",
-    "check:publish": "node scripts/check-publish-flow.mjs"
+    "check:publish": "node scripts/check-publish-flow.mjs",
+    "test:e2e": "playwright test --config=playwright.config.cjs",
+    "demo": "node scripts/demo-server.mjs",
+    "test:demo": "playwright test --config=playwright.config.cjs e2e/demo-v1.spec.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "2.44.2",
@@ -18,6 +21,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.12.4",
+    "@playwright/test": "^1.55.1",
     "vitest": "~3.2.0",
     "wrangler": "^4.100.0"
   }

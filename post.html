@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Article — 420 Beans</title>
+<meta name="description" content="420 Beans journal article.">
+<link rel="canonical" id="canonical" href="https://420beans.com/post.html">
+<meta property="og:type" content="article">
+<meta property="og:title" id="og-title" content="Article — 420 Beans">
+<meta property="og:description" id="og-desc" content="420 Beans journal article.">
+<meta property="og:image" id="og-image" content="">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Mono:wght@300;400&display=swap">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
+<link rel="stylesheet" href="./style.css">
+<style>
+body{font-family:'DM Mono',monospace;background:#0a0a0a;color:#f0ece4;margin:0}h1,h2,h3{font-family:'Playfair Display',serif}
+main{max-width:760px;margin:0 auto;padding:120px 24px 64px}a{color:#c8a96e}
+.hero{width:100%;max-height:420px;object-fit:cover;background:#1a1a1a;margin:24px 0}
+.muted{opacity:.7;font-size:.85rem}.err{color:#ffb4b4}.content{line-height:1.8}.content img{max-width:100%;height:auto}
+.meta-row{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:8px 0 16px}
+.lang-link{border:1px solid rgba(240,236,228,.2);padding:4px 10px;text-decoration:none;font-size:.85rem}
+</style>
+</head>
+<body class="page-simple">
+<nav id="mainNav"><a href="./" class="nav-logo">420 <span>Beans</span></a><div class="nav-right"><a href="blog.html" id="back-link" class="btn-ghost">← Blog</a></div></nav>
+<main>
+  <p class="status-eyebrow">Journal</p>
+  <h1 id="title">Loading...</h1>
+  <div class="meta-row">
+    <p class="muted" id="meta" style="margin:0"></p>
+    <a id="alt-lang" class="lang-link" href="#" style="display:none"></a>
+  </div>
+  <p id="status" class="muted" aria-live="polite"></p>
+  <img id="cover" class="hero" alt="" style="display:none">
+  <article id="content" class="content"></article>
+</main>
+<footer class="page-footer"><p>© 2024 420 Beans. All rights reserved.</p></footer>
+<script>
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function safeUrl(u){u=String(u==null?'':u).trim(); return /^(https?:\/\/|\/(?!\/))/i.test(u)?u:'';}
+function sanitizeHtml(html){
+  const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+  doc.querySelectorAll('script,iframe,object,embed,style,link,meta,base,form,input,button,textarea,select').forEach(n=>n.remove());
+  doc.querySelectorAll('*').forEach(el=>{
+    [...el.attributes].forEach(a=>{
+      const n=a.name.toLowerCase(); const v=String(a.value||'');
+      if(n.startsWith('on')) el.removeAttribute(a.name);
+      if((n==='href'||n==='src'||n==='xlink:href') && /^\s*(javascript:|data:text\/html|vbscript:)/i.test(v)) el.removeAttribute(a.name);
+      if(n==='srcdoc') el.removeAttribute(a.name);
+    });
+  });
+  return doc.body.innerHTML;
+}
+function renderContent(raw){
+  const s=String(raw||'');
+  if(/<\w+[^>]*>/.test(s)) return sanitizeHtml(s);
+  return '<p>'+esc(s).replace(/\n\n+/g,'</p><p>').replace(/\n/g,'<br>')+'</p>';
+}
+function setMeta(name, content, attr='name'){ let el=document.querySelector(`meta[${attr}="${name}"]`); if(!el){ el=document.createElement('meta'); el.setAttribute(attr,name); document.head.appendChild(el); } el.setAttribute('content', content||''); }
+async function findTranslation(post){
+  if(!post || !post.translation_group_id) return null;
+  const other = post.locale === 'bg' ? 'en' : 'bg';
+  try{
+    const r=await fetch('/api/posts?locale='+encodeURIComponent(other)+'&limit=100&offset=0',{headers:{'Accept':'application/json'}});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok) return null;
+    const match=(Array.isArray(data.posts)?data.posts:[]).find(p=>p && p.translation_group_id===post.translation_group_id && p.locale===other);
+    return match ? {locale:other, slug:match.slug} : null;
+  }catch(_){ return null; }
+}
+async function load(){
+  const params=new URLSearchParams(location.search);
+  const slug=params.get('slug'); const locale=(params.get('locale')||((navigator.language||'en').toLowerCase().startsWith('bg')?'bg':'en')).toLowerCase()==='bg'?'bg':'en';
+  document.documentElement.lang=locale;
+  const back=document.getElementById('back-link'); back.href='blog.html?locale='+encodeURIComponent(locale); back.textContent=locale==='bg'?'← Блог':'← Blog';
+  const status=document.getElementById('status');
+  const t = locale==='bg' ? {notFound:'Статията не е намерена.', err:'Статията не може да се зареди.', alt:'Read in English'} : {notFound:'Article not found.', err:'Unable to load article.', alt:'Чети на български'};
+  if(!slug){ status.textContent=t.notFound; status.className='err'; document.getElementById('title').textContent=t.notFound; return; }
+  try{
+    const r=await fetch('/api/posts?slug='+encodeURIComponent(slug)+'&locale='+encodeURIComponent(locale),{headers:{'Accept':'application/json'}});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ status.textContent=r.status===404?t.notFound:t.err; status.className='err'; document.getElementById('title').textContent=r.status===404?t.notFound:'Error'; return; }
+    const p=(data.posts||[])[0];
+    if(!p){ status.textContent=t.notFound; status.className='err'; document.getElementById('title').textContent=t.notFound; return; }
+    const title=p.seo_title||p.title||'Article';
+    const desc=p.seo_description||p.excerpt||'';
+    document.title=title+' — 420 Beans';
+    setMeta('description', desc);
+    setMeta('og:title', title, 'property');
+    setMeta('og:description', desc, 'property');
+    const canon='https://420beans.com/post.html?slug='+encodeURIComponent(p.slug||slug)+'&locale='+encodeURIComponent(p.locale||locale);
+    document.getElementById('canonical').setAttribute('href', canon);
+    setMeta('og:url', canon, 'property');
+    document.getElementById('title').textContent=p.title||'Untitled';
+    const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
+    document.getElementById('meta').textContent=[date,p.author_name,p.category].filter(Boolean).join(' · ');
+    const img=safeUrl(p.cover_image_url||p.og_image_url);
+    if(img){ const c=document.getElementById('cover'); c.src=img; c.alt=p.cover_alt||p.title||''; c.style.display='block'; setMeta('og:image', img, 'property'); }
+    document.getElementById('content').innerHTML=renderContent(p.content||p.excerpt||'');
+    status.textContent='';
+    const alt=findTranslation(p);
+    alt.then(tr=>{ if(!tr) return; const a=document.getElementById('alt-lang'); a.href='post.html?slug='+encodeURIComponent(tr.slug)+'&locale='+encodeURIComponent(tr.locale); a.textContent = locale==='bg'?'Read in English':'Чети на български'; a.style.display='inline-block'; }).catch(()=>{});
+  }catch(e){ status.textContent=t.err; status.className='err'; }
+}
+load();
+</script>
+</body>
+</html>
