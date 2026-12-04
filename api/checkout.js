@@ -66,6 +66,9 @@ module.exports = async (req, res) => {
     if (!process.env.STRIPE_SECRET_KEY || process.env.STRIPE_SECRET_KEY.includes('REPLACE')) {
       return res.status(500).json({ error: 'Страницата за плащане не е конфигурирана. Опитайте по-късно.' });
     }
+    if (/^sk_live_/.test(process.env.STRIPE_SECRET_KEY) && process.env.STRIPE_ALLOW_LIVE !== 'true') {
+      return res.status(503).json({ error: 'Реалните плащания са изключени. Използвайте тестов режим.' });
+    }
     const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
     const { items, email, checkoutAttemptId } = req.body || {};
     const normalized = normalizeItems(items);

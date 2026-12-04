@@ -89,6 +89,15 @@ describe("Checkout API", () => {
     expect(res.status).toHaveBeenCalledWith(500);
   });
 
+  it("blocks live Stripe keys unless explicitly enabled", async () => {
+    process.env.STRIPE_SECRET_KEY = "sk_live_blocked";
+    delete process.env.STRIPE_ALLOW_LIVE;
+    const res = mockRes();
+    await handler({ method: "POST", headers: {}, body: { items: [{ id: "p1", quantity: 1, weight: 250 }] } }, res);
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json.mock.calls[0][0].error).toContain("тестов режим");
+  });
+
   it("returns 500 when Stripe session has no url", async () => {
     stripeStub.__setCreateSession(async () => ({ id: "cs_test", url: "" }));
     const res = mockRes();
