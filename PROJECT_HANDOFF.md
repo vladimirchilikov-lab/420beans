@@ -25,6 +25,12 @@
 - `/api/checkout` rejected an empty cart with `Invalid items` before Stripe session creation.
 - Stripe Test Mode E2E remains blocked because Vercel prevents reading the hidden key value; the mode cannot be proven from environment metadata alone. No Checkout Session was created.
 
+## Stripe Test Mode verification — 2026-12-04
+- Preview was redeployed after setting Preview `STRIPE_SECRET_KEY` to a test key.
+- Valid checkout request returned a Stripe Checkout URL with a `cs_test_...` session ID.
+- No payment was completed and no live Stripe request was made.
+- Production remains intentionally unpromoted because its configured key is `sk_live_...`; production promotion requires explicit live-payment authorization.
+
 ## Protected workspaces (DO NOT TOUCH)
 - MAIN: `C:\420beans-integration`, `main`, `8443f1fce4df0c2f98f2c994360c342cfa7d5ec8`, **44 dirty / 0 staged**.
 - FEATURE: `C:\420beans-blog-cms-worktree`, `feature/blog-cms-ai-workflow`, `9b58ba32e6bc76730fa3097d57539011833efa5f`, **3 modified / 0 staged** (`api/posts.js, lib/blog-workflow.js, test/blog-api.spec.js`).

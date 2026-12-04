@@ -18,6 +18,10 @@
 - Blog HTML served; `/api/products` returned 3 production-linked products; empty-cart checkout validation returned `Invalid items` before Stripe.
 - Stripe Test Mode E2E was not attempted because the hidden Vercel key mode could not be verified without exposing the secret; no Checkout Session was created.
 
+### Stripe Test Mode verification
+- Preview redeploy accepted a valid product checkout and returned a `cs_test_...` Checkout Session URL.
+- No payment was completed; production was not promoted because Production still uses `sk_live_...`.
+
 ## 2026-12-03 — Autonomous session start
 
 ### Workspace setup
