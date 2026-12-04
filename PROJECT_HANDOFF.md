@@ -31,6 +31,13 @@
 - No payment was completed and no live Stripe request was made.
 - Production remains intentionally unpromoted because its configured key is `sk_live_...`; production promotion requires explicit live-payment authorization.
 
+## Production blog schema — 2026-12-04
+- Applied additive migration `docs/reference/20261204150000_create_production_blog_schema.sql` to production project `qgqgxlzrvltzmtpnldfx`.
+- Created the blog/CMS tables, indexes, helper functions and RLS policies required by the current API.
+- Verified production `/api/posts` now returns `posts: []` with HTTP success and `/blog.html` loads without the previous `PGRST205` error.
+- No posts or admin users were seeded; content and user identity must be supplied through the authorized admin workflow.
+- Supabase advisory: existing `public.products` and `public.orders` have RLS disabled. This remains unresolved and was not auto-remediated.
+
 ## Protected workspaces (DO NOT TOUCH)
 - MAIN: `C:\420beans-integration`, `main`, `8443f1fce4df0c2f98f2c994360c342cfa7d5ec8`, **44 dirty / 0 staged**.
 - FEATURE: `C:\420beans-blog-cms-worktree`, `feature/blog-cms-ai-workflow`, `9b58ba32e6bc76730fa3097d57539011833efa5f`, **3 modified / 0 staged** (`api/posts.js, lib/blog-workflow.js, test/blog-api.spec.js`).

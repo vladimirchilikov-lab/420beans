@@ -22,6 +22,11 @@
 - Preview redeploy accepted a valid product checkout and returned a `cs_test_...` Checkout Session URL.
 - No payment was completed; production was not promoted because Production still uses `sk_live_...`.
 
+### Production blog schema
+- Applied additive blog schema migration to production: posts, sources, revisions, audit log, admin users, helper functions, indexes and RLS policies.
+- `/api/posts` now returns an empty success response instead of `PGRST205`; blog page serves normally.
+- No content or admin user was created. Existing production `products`/`orders` RLS-disabled advisory remains open and untouched.
+
 ## 2026-12-03 — Autonomous session start
 
 ### Workspace setup
