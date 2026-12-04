@@ -13,6 +13,11 @@
 - **Finding:** CMS tables exist with RLS enabled; `post_sources.notes` is absent; ecommerce tables `products`, `orders`, and `order_items` are absent.
 - **Safety:** No SQL writes, migrations, RLS changes, grants, or data mutations performed.
 
+### Vercel preview runtime verification
+- Preview deployment `dpl_FTwL7Erqrw8j1D9rDE4NC4XQ99pf` reached `READY`.
+- Blog HTML served; `/api/products` returned 3 production-linked products; empty-cart checkout validation returned `Invalid items` before Stripe.
+- Stripe Test Mode E2E was not attempted because the hidden Vercel key mode could not be verified without exposing the secret; no Checkout Session was created.
+
 ## 2026-12-03 — Autonomous session start
 
 ### Workspace setup

@@ -18,6 +18,13 @@
 - `products`, `orders`, and `order_items` are absent from staging; therefore ecommerce/Stripe persistence cannot be verified against this staging project.
 - No SQL writes, migrations, RLS changes, grants, or data mutations were performed.
 
+## Vercel preview verification — 2026-12-04
+- Vercel project `420beans` linked successfully; deployment protection remains enabled.
+- Preview deployment `dpl_FTwL7Erqrw8j1D9rDE4NC4XQ99pf` reached `READY` at `https://420beans-l83aypyyy-vladimirchilikov-3300s-projects.vercel.app`.
+- Blog HTML served successfully; `/api/products` returned 3 products from the production-linked Supabase project `qgqgxlzrvltzmtpnldfx`.
+- `/api/checkout` rejected an empty cart with `Invalid items` before Stripe session creation.
+- Stripe Test Mode E2E remains blocked because Vercel prevents reading the hidden key value; the mode cannot be proven from environment metadata alone. No Checkout Session was created.
+
 ## Protected workspaces (DO NOT TOUCH)
 - MAIN: `C:\420beans-integration`, `main`, `8443f1fce4df0c2f98f2c994360c342cfa7d5ec8`, **44 dirty / 0 staged**.
 - FEATURE: `C:\420beans-blog-cms-worktree`, `feature/blog-cms-ai-workflow`, `9b58ba32e6bc76730fa3097d57539011833efa5f`, **3 modified / 0 staged** (`api/posts.js, lib/blog-workflow.js, test/blog-api.spec.js`).
