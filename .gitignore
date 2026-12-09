@@ -166,3 +166,6 @@ dist
 !.env.example
 .wrangler/
 .vercel
+
+# Playwright / test artifacts
+test-results/

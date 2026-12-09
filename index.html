@@ -101,12 +101,12 @@
     420 <span>Beans</span>
   </div>
   <div class="loader-spinner"></div>
-  <p class="loader-text" id="loaderText">Redirecting to payment...</p>
+  <p class="loader-text" id="loaderText">Пренасочване към плащане...</p>
 </div>
 
 <div class="error-banner" id="errorBanner">
-  <span id="errorMsg">Payment error. Please try again.</span>
-  <button class="error-close" onclick="hideError()">├ù</button>
+  <span id="errorMsg">Грешка при плащане. Опитайте отново.</span>
+  <button class="error-close" onclick="hideError()">×</button>
 </div>
 
 <div class="cursor" id="cursor"></div>
@@ -119,10 +119,10 @@
 <div class="cart-drawer" id="cartDrawer">
   <div class="cart-header">
     <div class="cart-title" data-i18n="cart.title">Your Cart</div>
-    <button class="cart-close" onclick="closeCart()">├ù</button>
+    <button class="cart-close" onclick="closeCart()">×</button>
   </div>
   <div class="cart-body" id="cartBody">
-    <div class="cart-empty">Your cart is empty.<br>Discover our collection below.</div>
+    <div class="cart-empty">Количката е празна.<br>Разгледайте колекцията ни по-долу.</div>
   </div>
   <div class="cart-footer" id="cartFooter" style="display:none">
     <div class="cart-total">
@@ -151,7 +151,7 @@
         <div class="chat-subtitle" data-i18n="chat.subtitle">Ask me anything about coffee</div>
       </div>
     </div>
-    <button class="chat-close" onclick="closeChat()" aria-label="Close chat" data-i18n-aria-label="chat.close">├ù</button>
+    <button class="chat-close" onclick="closeChat()" aria-label="Close chat" data-i18n-aria-label="chat.close">×</button>
   </div>
   <div class="chat-body" id="chatBody"></div>
   <div class="chat-input-row">
@@ -188,11 +188,12 @@
     <li><a href="#process"   data-i18n="nav.process">Process</a></li>
     <li><a href="#subscribe" data-i18n="nav.subscribe">Subscribe</a></li>
     <li><a href="#about"     data-i18n="nav.about">About</a></li>
+    <li><a href="blog.html"  data-i18n="nav.blog">Blog</a></li>
   </ul>
   <div class="nav-right">
     <div class="lang-switcher">
-      <button class="lang-btn"        id="btnBG" onclick="setLang('bg')">БГ</button>
-      <button class="lang-btn active" id="btnEN" onclick="setLang('en')">EN</button>
+      <button class="lang-btn active" id="btnBG" onclick="setLang('bg')">БГ</button>
+      <button class="lang-btn"        id="btnEN" onclick="setLang('en')">EN</button>
     </div>
     <span class="nav-cart" onclick="openCart()">
       <span data-i18n="nav.cart">Cart</span>&thinsp;(<span id="cartCount">0</span>)
@@ -466,7 +467,7 @@
     </div>
   </div>
   <div class="footer-bottom">
-    <p class="footer-copy" data-i18n="footer.copy">┬⌐ 2024 420 Beans. All rights reserved.</p>
+    <p class="footer-copy" data-i18n="footer.copy">© 2026 420 Beans. Всички права запазени.</p>
     <div class="footer-social">
       <a href="#" aria-label="Instagram">Instagram</a>
       <a href="#" aria-label="Facebook">Facebook</a>

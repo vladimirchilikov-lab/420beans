@@ -8,8 +8,6 @@ function getCreateClient() {
   return createClientFn;
 }
 
-const PRODUCTION_SUPABASE_REF = 'qgqgxlzrvltzmtpnldfx';
-
 module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -18,10 +16,6 @@ module.exports = async (req, res) => {
 
   const supabaseUrl = process.env.SUPABASE_URL || '';
   const serviceKey = process.env.SUPABASE_SERVICE_KEY || '';
-  if (supabaseUrl.includes(PRODUCTION_SUPABASE_REF)) {
-    return res.status(503).json({ error: 'production_supabase_not_allowed_for_staging_blog_auth' });
-  }
-
   const headers = req.headers || {};
   const token = (headers.authorization || '').startsWith('Bearer ') ? headers.authorization.split('Bearer ')[1] : '';
   if (!token) return res.status(401).json({ error: 'Missing token' });

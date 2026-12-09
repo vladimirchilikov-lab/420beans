@@ -19,8 +19,8 @@
   <a href="./" class="nav-logo">420 <span>Beans</span></a>
   <div class="nav-right">
     <div class="lang-switcher">
-      <button class="lang-btn" id="btnBG" onclick="switchLang('bg')">БГ</button>
-      <button class="lang-btn active" id="btnEN" onclick="switchLang('en')">EN</button>
+      <button class="lang-btn active" id="btnBG" onclick="switchLang('bg')">БГ</button>
+      <button class="lang-btn" id="btnEN" onclick="switchLang('en')">EN</button>
     </div>
   </div>
 </nav>
@@ -40,7 +40,7 @@
 </main>
 
 <footer class="page-footer">
-  <p>© 2024 420 Beans. All rights reserved.</p>
+  <p id="footer-copy">© 2026 420 Beans. All rights reserved.</p>
 </footer>
 
 <script>
@@ -50,20 +50,20 @@
       paid:    { title:'Order Confirmed — 420 Beans', eyebrow:'Order Confirmed', heading:'Thank <em>you!</em>', desc:'Your payment has been confirmed by the server. You will receive confirmation details by email if provided.', ref:'Payment confirmed' },
       failed:  { title:'Payment Not Confirmed — 420 Beans', eyebrow:'Payment Not Confirmed', heading:'Payment <em>not confirmed</em>', desc:'We could not confirm a successful payment for this session. If you were charged, contact support with your session reference.', ref:'Status: not confirmed' },
       cancelled:{title:'Payment Cancelled — 420 Beans', eyebrow:'Payment Cancelled', heading:'Payment <em>cancelled</em>', desc:'This payment was cancelled or expired.', ref:'Status: cancelled' },
-      shop:'Continue Shopping', home:'← Back to Home'
+      shop:'Continue Shopping', home:'← Back to Home', footer:'© 2026 420 Beans. All rights reserved.'
     },
     bg: {
       pending: { title:'Плащането се проверява — 420 Beans', eyebrow:'Проверка на плащане', heading:'Моля, <em>изчакайте</em>', desc:'Потвърждаваме плащането със сървъра. Това може да отнеме момент. Не приемайте плащането за успешно преди потвърждение.', ref:'Статус: проверка' },
       paid:    { title:'Поръчката е потвърдена — 420 Beans', eyebrow:'Поръчката е потвърдена', heading:'Благодарим <em>ви!</em>', desc:'Плащането е потвърдено от сървъра. Ако сте дали имейл, ще получите потвърждение.', ref:'Плащането е потвърдено' },
       failed:  { title:'Плащането не е потвърдено — 420 Beans', eyebrow:'Плащането не е потвърдено', heading:'Плащането <em>не е потвърдено</em>', desc:'Не можем да потвърдим успешно плащане за тази сесия. Ако е имало такса, свържете се с нас.', ref:'Статус: непотвърдено' },
       cancelled:{title:'Плащането е отказано — 420 Beans', eyebrow:'Плащането е отказано', heading:'Плащането <em>е отказано</em>', desc:'Това плащане е отказано или изтекло.', ref:'Статус: отказано' },
-      shop:'Продължи пазаруването', home:'← Обратно'
+      shop:'Продължи пазаруването', home:'← Обратно', footer:'© 2026 420 Beans. Всички права запазени.'
     }
   };
 
   const params = new URLSearchParams(window.location.search);
   const sessionId = params.get('session_id');
-  let currentLang = navigator.language?.startsWith('bg') ? 'bg' : 'en';
+  let currentLang = 'bg';
   let currentState = 'pending';
 
   function tr() { return translations[currentLang] || translations.en; }
@@ -79,6 +79,7 @@
     document.getElementById('orderRef').textContent = s.ref;
     document.getElementById('shopBtn').textContent = t.shop;
     document.getElementById('homeBtn').textContent = t.home;
+    var fc=document.getElementById('footer-copy'); if(fc) fc.textContent = t.footer;
     document.getElementById('btnBG').classList.toggle('active', l === 'bg');
     document.getElementById('btnEN').classList.toggle('active', l === 'en');
     document.documentElement.lang = l;

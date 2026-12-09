@@ -419,7 +419,9 @@ function renderCatalogUnavailable() {
 /* ─────────────────────────────────────────────────────
    STATE
 ───────────────────────────────────────────────────────*/
-let lang = localStorage.getItem('lang') || 'bg';
+let lang = (function () {
+  try { return localStorage.getItem('lang') || 'bg'; } catch (_) { return 'bg'; }
+})();
 let cart = [];
 let checkoutInFlight = false;
 const CART_KEY = '420beans_cart';
@@ -485,7 +487,7 @@ function applyTranslations() {
 
 function setLang(l) {
   lang = l;
-  localStorage.setItem('lang', l);
+  try { localStorage.setItem('lang', l); } catch (_) {}
   $('#btnBG').classList.toggle('active', l === 'bg');
   $('#btnEN').classList.toggle('active', l === 'en');
   document.documentElement.lang = l;

@@ -9,7 +9,7 @@
 const I18N = {
   en: {
     'nav.shop': 'Shop', 'nav.process': 'Process', 'nav.subscribe': 'Subscribe',
-    'nav.about': 'About', 'nav.cart': 'Cart',
+    'nav.about': 'About', 'nav.blog': 'Blog', 'nav.cart': 'Cart',
     'hero.eyebrow': 'Specialty Coffee — Est. 2024',
     'hero.title': 'Obsess<em>ively</em><br>Good<br>Coffee.',
     'hero.desc': 'Green coffee selected for flavour complexity and clear single-farm origin.',
@@ -44,7 +44,7 @@ const I18N = {
     'footer.col1': 'Shop', 'footer.col2': 'Learn', 'footer.col3': 'Info',
     'footer.allcoffee': 'All Coffee', 'footer.contact': 'Contact',
     'footer.shipping': 'Shipping Policy', 'footer.returns': 'Returns', 'footer.privacy': 'Privacy Policy',
-    'footer.copy': '© 2025 420 Beans. All rights reserved.',
+    'footer.copy': '© 2026 420 Beans. All rights reserved.',
     'cart.title': 'Your Cart', 'cart.total': 'Total', 'cart.checkout': 'Proceed to Checkout',
     'cart.empty': 'Your cart is empty.\nDiscover our collection below.',
     'cart.added': 'Added to cart', 'cart.subscribed': 'You\'re subscribed!',
@@ -65,7 +65,7 @@ const I18N = {
   },
   bg: {
     'nav.shop': 'Магазин', 'nav.process': 'Процес', 'nav.subscribe': 'Абонамент',
-    'nav.about': 'За нас', 'nav.cart': 'Количка',
+    'nav.about': 'За нас', 'nav.blog': 'Блог', 'nav.cart': 'Количка',
     'hero.eyebrow': 'Специално Кафе — Осн. 2024',
     'hero.title': 'Невероятно<br><em>вкусно</em><br>кафе.',
     'hero.desc': 'Зелено кафе, избрано заради вкусова сложност и ясен произход.',
@@ -100,7 +100,7 @@ const I18N = {
     'footer.col1': 'Магазин', 'footer.col2': 'Научи повече', 'footer.col3': 'Информация',
     'footer.allcoffee': 'Всички кафета', 'footer.contact': 'Контакт',
     'footer.shipping': 'Политика за доставка', 'footer.returns': 'Връщане', 'footer.privacy': 'Поверителност',
-    'footer.copy': '© 2025 420 Beans. Всички права запазени.',
+    'footer.copy': '© 2026 420 Beans. Всички права запазени.',
     'cart.title': 'Вашата количка', 'cart.total': 'Общо', 'cart.checkout': 'Към плащане',
     'cart.empty': 'Количката ви е празна.\nОткрийте нашата колекция по-долу.',
     'cart.added': 'Добавено в количката', 'cart.subscribed': 'Абонирахте се успешно!',

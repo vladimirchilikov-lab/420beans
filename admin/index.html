@@ -1587,27 +1587,38 @@ alter table site_content enable row level security;`;
   let postDirty = false;
   let blogSupabase = null;
 
-  // Cycle 8C — staging Supabase Auth for blog (no service key, no password stored/printed).
+  // Supabase Auth for blog (no service key, no password stored/printed).
   async function ensureBlogSupabase() {
     if (blogSupabase) return blogSupabase;
-    if (!window.supabase || !window.supabase.createClient) throw new Error('Supabase JS не е заредено');
+    if (!window.supabase || !window.supabase.createClient) throw new Error('Supabase JS не е зареден');
     const res = await fetch('/api/blog-auth-config');
     let cfg = {};
     try { cfg = await res.json(); } catch (_) {}
     if (!res.ok || !cfg.supabaseUrl || !cfg.supabaseAnonKey) throw new Error(cfg.message || 'Blog auth не е конфигуриран');
-    // Public staging anon key only; NOT service key; no secret in repo.
+    // Public anon key only; NOT service key; no secret in repo.
     blogSupabase = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-      auth: { persistSession: false, autoRefreshToken: true, detectSessionInUrl: false }
+      auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'beans_blog_supabase_auth' }
     });
     return blogSupabase;
   }
 
   function setBlogAuthStatus(text) { const el = $id('blog-auth-status'); if (el) el.textContent = text; }
 
+  async function getBlogAccessToken() {
+    // Prefer Supabase client session (persisted). Fallback to sessionStorage for compat.
+    try {
+      const sb = await ensureBlogSupabase();
+      const { data } = await sb.auth.getSession();
+      const tok = data && data.session && data.session.access_token;
+      if (tok) { sessionStorage.setItem('supabase_access_token', tok); return tok; }
+    } catch (_) {}
+    return sessionStorage.getItem('supabase_access_token') || '';
+  }
+
   async function blogAuthLogin() {
     const email = $id('blog-auth-email').value.trim();
     const password = $id('blog-auth-password').value;
-    if (!email || !password) { toast('Въведи staging Supabase email + password', 'error'); return; }
+    if (!email || !password) { toast('Въведете Supabase email + password', 'error'); return; }
     try {
       const sb = await ensureBlogSupabase();
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -1616,12 +1627,12 @@ alter table site_content enable row level security;`;
       if (error) throw new Error(error.message || 'Supabase login failed');
       const session = data && data.session;
       if (!session || !session.access_token) throw new Error('Няма access_token');
-      // exact session token name required
+      // keep session token for existing code paths; Supabase client also persists session
       sessionStorage.setItem('supabase_access_token', session.access_token);
-      toast('Supabase Auth вход ✓', 'success');
+      toast('Supabase Auth: успешен вход', 'success');
       await refreshBlogAuthStatus();
     } catch (e) {
-      toast('Supabase login грешка: ' + e.message, 'error');
+      toast('Supabase вход неуспешен: ' + e.message, 'error');
       setBlogAuthStatus('Supabase Auth вход неуспешен.');
     }
   }
@@ -1630,11 +1641,11 @@ alter table site_content enable row level security;`;
     try { const sb = await ensureBlogSupabase(); await sb.auth.signOut(); } catch (_) {}
     sessionStorage.removeItem('supabase_access_token');
     setBlogAuthStatus('Няма Supabase Auth сесия.');
-    toast('Supabase изход ✓', 'success');
+    toast('Supabase: изход успешен', 'success');
   }
 
   async function refreshBlogAuthStatus() {
-    const tok = sessionStorage.getItem('supabase_access_token') || '';
+    const tok = await getBlogAccessToken();
     if (!tok) { setBlogAuthStatus('Няма Supabase Auth сесия. Sensitive actions = 403.'); return; }
     try {
       const res = await fetch('/api/blog-auth-me', { headers: { 'Authorization': 'Bearer ' + tok } });
@@ -1642,7 +1653,7 @@ alter table site_content enable row level security;`;
       if (!res.ok) { setBlogAuthStatus('Няма active admin_users роля: ' + (data.error || res.status)); return; }
       // no token/user secret shown; show only verified mode + role
       setBlogAuthStatus('Supabase Auth ✓ mode=' + data.mode + ' role=' + data.role + ' active=' + data.active);
-    } catch (e) { setBlogAuthStatus('Проверка неуспешна.'); }
+    } catch (e) { setBlogAuthStatus('Неочаквана грешка.'); }
   }
 
   async function postsApi(method = 'GET', { query = {}, body } = {}) {
@@ -1651,7 +1662,8 @@ alter table site_content enable row level security;`;
       if (v !== undefined && v !== null && v !== '') qs.set(k, v);
     });
     const url = '/api/posts' + (qs.toString() ? '?' + qs.toString() : '');
-    const blogToken = sessionStorage.getItem('supabase_access_token') || token;
+    const supabaseTok = await getBlogAccessToken().catch(()=>sessionStorage.getItem('supabase_access_token')||'');
+    const blogToken = supabaseTok || token;
     const opts = { method, headers: { 'Authorization': 'Bearer ' + blogToken } };
     if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
@@ -1676,7 +1688,8 @@ alter table site_content enable row level security;`;
     const qs = new URLSearchParams();
     Object.entries(query).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== '') qs.set(k, v); });
     const url = '/api/sources' + (qs.toString() ? '?' + qs.toString() : '');
-    const blogToken = sessionStorage.getItem('supabase_access_token') || token;
+    const supabaseTok = await getBlogAccessToken().catch(()=>sessionStorage.getItem('supabase_access_token')||'');
+    const blogToken = supabaseTok || token;
     const opts = { method, headers: { 'Authorization': 'Bearer ' + blogToken } };
     if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
     const res = await fetch(url, opts);
@@ -1889,6 +1902,7 @@ alter table site_content enable row level security;`;
   }
 
   async function loadBlog() {
+    refreshBlogAuthStatus().catch(()=>{});
     const container = $id('blog-container');
     const notice = $id('blog-notice');
     notice.innerHTML = '';

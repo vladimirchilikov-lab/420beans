@@ -22,8 +22,8 @@
   <a href="./" class="nav-logo">420 <span>Beans</span></a>
   <div class="nav-right">
     <div class="lang-switcher">
-      <button class="lang-btn" id="btnBG" onclick="switchLang('bg')">БГ</button>
-      <button class="lang-btn active" id="btnEN" onclick="switchLang('en')">EN</button>
+      <button class="lang-btn active" id="btnBG" onclick="switchLang('bg')">БГ</button>
+      <button class="lang-btn" id="btnEN" onclick="switchLang('en')">EN</button>
     </div>
   </div>
 </nav>
@@ -44,7 +44,7 @@
 </main>
 
 <footer class="page-footer">
-  <p>© 2024 420 Beans. All rights reserved.</p>
+  <p id="footer-copy">© 2026 420 Beans. All rights reserved.</p>
 </footer>
 
 <script>
@@ -56,6 +56,7 @@
       desc:    "Your payment was cancelled. Your cart items are still waiting for you — head back whenever you're ready.",
       shop:    'Back to Shop',
       home:    '← Home',
+      footer:  '© 2026 420 Beans. All rights reserved.',
     },
     bg: {
       title:   'Плащането е отказано — 420 Beans',
@@ -64,10 +65,11 @@
       desc:    'Плащането беше отказано. Продуктите в количката ви все още ви чакат — върнете се когато сте готови.',
       shop:    'Обратно в магазина',
       home:    '← Начало',
+      footer:  '© 2026 420 Beans. Всички права запазени.',
     },
   };
 
-  let currentLang = navigator.language?.startsWith('bg') ? 'bg' : 'en';
+  let currentLang = 'bg';
 
   function applyLang(l) {
     const tr = translations[l] || translations.en;
@@ -77,6 +79,7 @@
     document.getElementById('desc').textContent     = tr.desc;
     document.getElementById('shopBtn').textContent  = tr.shop;
     document.getElementById('homeBtn').textContent  = tr.home;
+    var fc=document.getElementById('footer-copy'); if(fc) fc.textContent = tr.footer;
     document.getElementById('btnBG').classList.toggle('active', l === 'bg');
     document.getElementById('btnEN').classList.toggle('active', l === 'en');
     document.documentElement.lang = l;
