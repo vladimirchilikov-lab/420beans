@@ -167,6 +167,14 @@ module.exports = async (req, res) => {
     return handleSitemap(req, res);
   }
 
+  // /robots.txt → /api/posts?render=robots (SITE_URL-aware sitemap address).
+  if ((req.method === 'GET' || req.method === 'HEAD') && String((req.query || {}).render || '') === 'robots') {
+    const { renderRobotsTxt } = require('../lib/sitemap');
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, s-maxage=86400, stale-while-revalidate=86400');
+    return res.status(200).send(renderRobotsTxt(getSiteUrl()));
+  }
+
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');

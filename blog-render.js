@@ -31,14 +31,16 @@
       .replace(/'/g, '&#39;');
   }
 
-  // Only absolute http(s)/mailto, root-relative (/x) and anchors (#x) are allowed.
+  // Only absolute http(s)/mailto, relative (root-, path-, bare, anchor) and
+  // fragments are allowed; any explicitly named scheme (javascript:, data:,
+  // vbscript:, …) and protocol-relative //host are rejected.
   function safeUrl(value) {
     var v = String(value == null ? '' : value).trim();
     if (!v) return '';
     if (/^(https?:\/\/|mailto:)/i.test(v)) return v;
-    if (v.charAt(0) === '/' && v.charAt(1) !== '/') return v;
-    if (v.charAt(0) === '#') return v;
-    return '';
+    if (v.slice(0, 2) === '//') return '';
+    if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return '';
+    return v;
   }
 
   function inline(text) {

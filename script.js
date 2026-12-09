@@ -345,11 +345,26 @@ function renderProducts(products) {
   initRoastBars();
   initCursor();
   applyProductLanguage();
+  // Schema.org Product JSON-LD for the listed products (real API data only).
+  injectProductsJsonLd(products);
   } catch (err) {
     console.error('renderProducts failed:', err);
     renderProductsError('Unable to load products. Please retry.');
   }
 }
+
+/* ─────────────────────────────────────────────────────
+   PRODUCT JSON-LD (schema.org) — real API data only
+───────────────────────────────────────────────────────*/
+function injectProductsJsonLd(products) {
+  if (!window.ProductLD) return;
+  window.ProductLD.inject('products-jsonld', products || [], { origin: location.origin, locale: lang === 'en' ? 'en' : 'bg' });
+}
+function reinjectProductsJsonLdFromCatalog() {
+  const list = Object.keys(CATALOG).map(id => Object.assign({ id }, CATALOG[id]));
+  injectProductsJsonLd(list);
+}
+try { window.addEventListener('lang:changed', reinjectProductsJsonLdFromCatalog); } catch (_) {}
 
 /* ─────────────────────────────────────────────────────
    WEIGHT SELECTOR

@@ -242,3 +242,28 @@ describe("sitemap: Vercel handler", () => {
     expect(POST_SELECT_FIELDS).toContain("updated_at");
   });
 });
+
+describe("sitemap — products", () => {
+  it("includes real product pages at /product.html?id= with real lastmod", () => {
+    const entries = buildSitemapEntries({
+      siteUrl: SITE,
+      products: [{ id: "p 1", updated_at: "2026-11-30T12:00:00Z" }],
+    });
+    const product = entries.find((e) => e.loc.includes("/product.html?id="));
+    expect(product).toBeTruthy();
+    expect(product.loc).toBe(SITE + "/product.html?id=p%201");
+    expect(product.lastmod).toBe("2026-11-30T12:00:00.000Z");
+  });
+
+  it("lastmod falls back to published_at, otherwise it is omitted (no invented dates)", () => {
+    const withPublished = buildSitemapEntries({ siteUrl: SITE, products: [{ id: "a", published_at: "2026-10-01T00:00:00Z" }] });
+    expect(withPublished.find((e) => e.loc.includes("product.html?id=a")).lastmod).toBe("2026-10-01T00:00:00.000Z");
+    const without = buildSitemapEntries({ siteUrl: SITE, products: [{ id: "b" }] });
+    expect(without.find((e) => e.loc.includes("product.html?id=b")).lastmod).toBe("");
+  });
+
+  it("skips products without an id and avoids duplicates", () => {
+    const entries = buildSitemapEntries({ siteUrl: SITE, products: [{ id: "x" }, { id: "x" }, { title: "no id" }] });
+    expect(entries.filter((e) => e.loc.includes("product.html?id=x"))).toHaveLength(1);
+  });
+});

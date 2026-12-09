@@ -93,6 +93,26 @@ describe("server-rendered article page", () => {
     expect(html).toContain(`<link rel="canonical" href="${SITE}/blog/espresso?locale=en">`);
   });
 
+  it("emits hreflang bg/en + x-default only when a real translation exists", () => {
+    const slug = "kafe";
+    const slugEn = "coffee";
+    const withBoth = renderArticlePage(basePost({ slug }), {
+      siteUrl: SITE,
+      translations: [{ locale: "bg", slug }, { locale: "en", slug: slugEn }],
+    });
+    expect(withBoth).toContain(`<link rel="alternate" hreflang="bg" href="${SITE}/blog/${slug}">`);
+    expect(withBoth).toContain(`<link rel="alternate" hreflang="en" href="${SITE}/blog/${slugEn}?locale=en">`);
+    expect(withBoth).toContain(`<link rel="alternate" hreflang="x-default" href="${SITE}/blog/${slug}">`);
+    // x-default points at the Bulgarian version (site default language)
+
+    const onlySelf = renderArticlePage(basePost({ slug }), { siteUrl: SITE, translations: [{ locale: "bg", slug }] });
+    expect(onlySelf).not.toContain('hreflang="x-default"');
+    expect(onlySelf).not.toContain('hreflang="en"');
+
+    const none = renderArticlePage(basePost({ slug }), { siteUrl: SITE });
+    expect(none).not.toContain("hreflang=");
+  });
+
   it("emits valid BlogPosting JSON-LD with required fields", () => {
     const html = renderArticlePage(basePost({
       category: "Техника",

@@ -15,7 +15,8 @@ describe("blog renderer — inline formatting", () => {
   it("renders links, but only http/https/relative targets", () => {
     expect(BlogRender.render("[сайт](https://example.com)")).toContain('href="https://example.com"');
     expect(BlogRender.render("[вътрешен](/product.html?id=1)")).toContain('href="/product.html?id=1"');
-    expect(BlogRender.render("[rel](other-page)").includes("<a ")).toBe(false);
+    expect(BlogRender.render("[rel](other-page)")).toContain('href="other-page"');
+    expect(BlogRender.render("[rel](./x)")).toContain('href="./x"');
     expect(BlogRender.render("[xss](javascript:alert(1))")).not.toContain("<a ");
     expect(BlogRender.render("[xss](JaVaScRiPt:alert(1))")).not.toContain("<a ");
     expect(BlogRender.render("[xss](data:text/html;base64,PHNjcmlwdD4=)")).not.toContain("<a ");

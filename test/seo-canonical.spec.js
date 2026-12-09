@@ -312,7 +312,17 @@ describe("sitemap serving", () => {
     expect(handler).toContain("sitemap=1");
   });
 
-  it("robots.txt advertises the sitemap on the canonical host", () => {
-    expect(read("robots.txt")).toContain("Sitemap: https://420beans.vercel.app/sitemap.xml");
+  it("robots.txt advertises the sitemap on the SITE_URL origin", () => {
+    const { renderRobotsTxt } = require("../lib/sitemap.js");
+    const txt = renderRobotsTxt("https://420beans.vercel.app");
+    expect(txt).toContain("Sitemap: https://420beans.vercel.app/sitemap.xml");
+    expect(txt).toContain("Disallow: /admin");
+    expect(txt).toContain("Disallow: /api/");
+    // routed dynamically so SITE_URL is honoured; no hardcoded domain in a static file
+    const config = JSON.parse(read("vercel.json"));
+    const rewrite = (config.rewrites || []).find((r) => r.source === "/robots.txt");
+    expect(rewrite, "/robots.txt rewrite").toBeTruthy();
+    expect(rewrite.destination).toBe("/api/posts?render=robots");
+    expect(fs.existsSync(path.join(ROOT, "robots.txt"))).toBe(false); // no static file shadowing it
   });
 });

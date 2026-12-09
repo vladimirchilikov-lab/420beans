@@ -132,8 +132,10 @@
     <div class="footer-bottom"><p class="footer-copy" data-i18n="footer.copy">© 2026 420 Beans. All rights reserved.</p></div>
   </footer>
 
+  <script type="application/ld+json" id="product-jsonld"></script>
   <script src="./i18n.js"></script>
   <script src="./lib/cart-utils.js"></script>
+  <script src="./product-jsonld.js"></script>
   <script src="./script.js"></script>
   <script>
   (function(){
@@ -193,6 +195,15 @@
       } else {
         let md = document.querySelector('meta[name="description"]'); if(md) md.setAttribute('content', metaDesc);
         let can = document.querySelector('link[rel="canonical"]'); if(!can){ can=document.createElement('link'); can.rel='canonical'; document.head.appendChild(can); } can.href = location.origin + productPath;
+      }
+      // Schema.org Product JSON-LD — only real data returned by /api/products.
+      if(window.ProductLD){
+        window.ProductLD.inject('product-jsonld', [Object.assign({ id: pid }, p)], {
+          origin: location.origin,
+          locale: lang,
+          id: pid,
+          url: location.origin + productPath
+        });
       }
 
       const metaRows = [];
