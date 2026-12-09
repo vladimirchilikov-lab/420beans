@@ -1,5 +1,6 @@
 const { createClient } = require('@supabase/supabase-js');
 const { rateLimit } = require('../lib/rate-limit');
+const { getSiteUrl } = require('../lib/site-url');
 
 const SESSION_RE = /^cs_(?:test_|live_)?[A-Za-z0-9]+$/;
 const SAFE_STATUSES = new Set(['pending', 'paid', 'shipped', 'completed', 'cancelled', 'refunded', 'failed', 'expired']);
@@ -10,7 +11,7 @@ function safeStatus(raw) {
 }
 
 module.exports = async (req, res) => {
-  res.setHeader('Access-Control-Allow-Origin', process.env.SITE_URL || 'https://420beans.vercel.app');
+  res.setHeader('Access-Control-Allow-Origin', getSiteUrl());
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Cache-Control', 'no-store');

@@ -2,6 +2,7 @@ const Stripe = require('stripe');
 const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 const { rateLimit } = require('../lib/rate-limit');
+const { getSiteUrl } = require('../lib/site-url');
 const fs = require('fs');
 const path = require('path');
 
@@ -48,7 +49,7 @@ function getUnitAmount(product, weight) {
 }
 
 module.exports = async (req, res) => {
-  const siteOrigin = process.env.SITE_URL || 'https://420beans.vercel.app';
+  const siteOrigin = getSiteUrl();
   res.setHeader('Access-Control-Allow-Origin', siteOrigin);
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
@@ -124,7 +125,7 @@ module.exports = async (req, res) => {
       };
     });
 
-    const siteUrl = process.env.SITE_URL || 'https://420beans.vercel.app';
+    const siteUrl = getSiteUrl();
     // Idempotency: same checkout attempt retries share key; new intentional attempts get a new key.
     const idemKey = crypto.createHash('sha256')
       .update(JSON.stringify({ items: cleanItems, email: cleanEmail || '', attempt: cleanAttemptId }))

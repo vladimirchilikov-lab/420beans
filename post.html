@@ -1,21 +1,28 @@
 <!DOCTYPE html>
-<html lang="bg">
+<html lang="bg" data-seo-path="/post.html">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Article — 420 Beans</title>
-<meta name="description" content="420 Beans journal article.">
-<link rel="canonical" id="canonical" href="https://420beans.com/post.html">
+<script src="/seo.js"></script>
+<title>Статия — 420 Beans</title>
+<meta name="description" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
+<!-- canonical + og:url are set by JS from the article's clean URL (/blog/<slug>).
+     No static canonical here on purpose: a wrong static one would tell crawlers to
+     collapse every article into /post.html. -->
 <meta property="og:type" content="article">
-<meta property="og:title" id="og-title" content="Article — 420 Beans">
-<meta property="og:description" id="og-desc" content="420 Beans journal article.">
-<meta property="og:image" id="og-image" content="">
+<meta property="og:site_name" content="420 Beans">
+<meta property="og:title" id="og-title" content="Статия — 420 Beans">
+<meta property="og:description" id="og-desc" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
+<meta property="og:image" id="og-image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" id="twitter-title" content="Статия — 420 Beans">
+<meta name="twitter:description" id="twitter-desc" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
+<meta name="twitter:image" id="twitter-image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Mono:wght@300;400&display=swap">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="/style.css">
 <style>
 body{font-family:'DM Mono',monospace;background:#0a0a0a;color:#f0ece4;margin:0}h1,h2,h3{font-family:'Playfair Display',serif}
 main{max-width:760px;margin:0 auto;padding:120px 24px 64px}a{color:#c8a96e}
@@ -34,7 +41,7 @@ main{max-width:760px;margin:0 auto;padding:120px 24px 64px}a{color:#c8a96e}
 </style>
 </head>
 <body class="page-simple">
-<nav id="mainNav"><a href="./" class="nav-logo">420 <span>Beans</span></a><div class="nav-right"><a href="blog.html" id="back-link" class="btn-ghost">← Блог</a></div></nav>
+<nav id="mainNav"><a href="/" class="nav-logo">420 <span>Beans</span></a><div class="nav-right"><a href="/blog.html" id="back-link" class="btn-ghost">← Блог</a></div></nav>
 <main>
   <p class="status-eyebrow">Журнал</p>
   <h1 id="title">Зареждане...</h1>
@@ -86,6 +93,31 @@ function renderContent(raw){
   return html || '<p></p>';
 }
 function setMeta(name, content, attr='name'){ let el=document.querySelector(`meta[${attr}="${name}"]`); if(!el){ el=document.createElement('meta'); el.setAttribute(attr,name); document.head.appendChild(el); } el.setAttribute('content', content||''); }
+function absUrl(u){ u=String(u||'').trim(); if(!u) return ''; if(/^https?:\/\//i.test(u)) return u; return location.origin + (u.charAt(0)==='/'?'':'/') + u; }
+// Public article address: /blog/<slug> (bg) or /en/blog/<slug> (en).
+function postPathFor(locale, slug){ return (locale==='en'?'/en/blog/':'/blog/') + encodeURIComponent(slug); }
+// BlogPosting structured data so Google can show the article properly.
+function setArticleJsonLd(p, canonPath, img, locale){
+  const el = document.getElementById('post-jsonld') || (() => {
+    const s=document.createElement('script'); s.type='application/ld+json'; s.id='post-jsonld'; document.head.appendChild(s); return s;
+  })();
+  const pageUrl = location.origin + canonPath;
+  const data = {
+    '@context':'https://schema.org',
+    '@type':'BlogPosting',
+    headline:p.title||'',
+    description:p.seo_description||p.excerpt||'',
+    inLanguage:locale,
+    mainEntityOfPage:{ '@type':'WebPage', '@id':pageUrl },
+    datePublished:p.published_at||undefined,
+    dateModified:p.updated_at||p.published_at||undefined,
+    author:p.author_name ? { '@type':'Person', name:p.author_name } : { '@type':'Organization', name:'420 Beans' },
+    publisher:{ '@type':'Organization', name:'420 Beans' },
+    image: img ? [absUrl(img)] : undefined
+  };
+  el.textContent = JSON.stringify(data);
+}
+
 async function findTranslation(post){
   if(!post || !post.translation_group_id) return null;
   const other = post.locale === 'bg' ? 'en' : 'bg';
@@ -99,9 +131,16 @@ async function findTranslation(post){
 }
 async function load(){
   const params=new URLSearchParams(location.search);
-  const slug=params.get('slug'); const locale=((params.get('locale')||'bg').toLowerCase()==='en')?'en':'bg';
+  let slug=params.get('slug');
+  let locale=((params.get('locale')||'bg').toLowerCase()==='en')?'en':'bg';
+  // /blog/<slug> and /en/blog/<slug> are rewritten to this page with a query,
+  // but read the path too so the page also works if that rewrite is bypassed.
+  if(!slug){
+    const m=location.pathname.match(/^\/(en\/)?blog\/([^/]+)\/?$/);
+    if(m){ slug=decodeURIComponent(m[2]); if(m[1]) locale='en'; }
+  }
   document.documentElement.lang=locale;
-  const back=document.getElementById('back-link'); back.href='blog.html?locale='+encodeURIComponent(locale); back.textContent=locale==='bg'?'← Блог':'← Blog';
+  const back=document.getElementById('back-link'); back.href='/blog.html?locale='+encodeURIComponent(locale); back.textContent=locale==='bg'?'← Блог':'← Blog';
   const status=document.getElementById('status');
   const t = locale==='bg' ? {notFound:'Статията не е намерена.', err:'Статията не може да се зареди.', alt:'Read in English'} : {notFound:'Article not found.', err:'Unable to load article.', alt:'Чети на български'};
   if(!slug){ status.textContent=t.notFound; status.className='err'; document.getElementById('title').textContent=t.notFound; return; }
@@ -113,22 +152,32 @@ async function load(){
     if(!p){ status.textContent=t.notFound; status.className='err'; document.getElementById('title').textContent=t.notFound; return; }
     const title=p.seo_title||p.title||'Article';
     const desc=p.seo_description||p.excerpt||'';
-    document.title=title+' — 420 Beans';
-    setMeta('description', desc);
-    setMeta('og:title', title, 'property');
-    setMeta('og:description', desc, 'property');
-    const canon='https://420beans.com/post.html?slug='+encodeURIComponent(p.slug||slug)+'&locale='+encodeURIComponent(p.locale||locale);
-    document.getElementById('canonical').setAttribute('href', canon);
-    setMeta('og:url', canon, 'property');
+    const fullTitle=title+' — 420 Beans';
+    const canonPath=postPathFor(p.locale||locale, p.slug||slug);
+    const img=safeUrl(p.cover_image_url||p.og_image_url);
+    if(window.SEO){
+      window.SEO.setArticle({ title: fullTitle, description: desc, image: img || window.SEO.defaultOgImage, path: canonPath });
+    } else {
+      document.title=fullTitle;
+      setMeta('description', desc);
+      setMeta('og:title', title, 'property');
+      setMeta('og:description', desc, 'property');
+      let can=document.getElementById('canonical');
+      if(!can){ can=document.createElement('link'); can.rel='canonical'; can.id='canonical'; document.head.appendChild(can); }
+      can.setAttribute('href', location.origin+canonPath);
+      setMeta('og:url', location.origin+canonPath, 'property');
+    }
     document.getElementById('title').textContent=p.title||'Untitled';
     const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
     document.getElementById('meta').textContent=[date,p.author_name,p.category].filter(Boolean).join(' · ');
-    const img=safeUrl(p.cover_image_url||p.og_image_url);
+    if(p.published_at) setMeta('article:published_time', new Date(p.published_at).toISOString(), 'property');
+    if(p.updated_at||p.published_at) setMeta('article:modified_time', new Date(p.updated_at||p.published_at).toISOString(), 'property');
+    setArticleJsonLd(p, canonPath, img, locale);
     if(img){ const c=document.getElementById('cover'); c.src=img; c.alt=p.cover_alt||p.title||''; c.style.display='block'; setMeta('og:image', img, 'property'); }
     document.getElementById('content').innerHTML=renderContent(p.content||p.excerpt||'');
     status.textContent='';
     const alt=findTranslation(p);
-    alt.then(tr=>{ if(!tr) return; const a=document.getElementById('alt-lang'); a.href='post.html?slug='+encodeURIComponent(tr.slug)+'&locale='+encodeURIComponent(tr.locale); a.textContent = locale==='bg'?'Read in English':'Чети на български'; a.style.display='inline-block'; }).catch(()=>{});
+    alt.then(tr=>{ if(!tr) return; const a=document.getElementById('alt-lang'); a.href=postPathFor(tr.locale, tr.slug); a.textContent = locale==='bg'?'Read in English':'Чети на български'; a.style.display='inline-block'; }).catch(()=>{});
   }catch(e){ status.textContent=t.err; status.className='err'; }
 }
 load();

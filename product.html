@@ -1,11 +1,22 @@
 <!DOCTYPE html>
-<html lang="bg">
+<html lang="bg" data-seo-path="/product.html">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Product — 420 Beans</title>
-  <meta name="description" content="420 Beans specialty coffee product details.">
+  <script src="./seo.js"></script>
+  <title>Продукт — 420 Beans</title>
+  <meta name="description" content="Детайли за кафе от 420 Beans — произход, печене, грамажи и цени.">
+  <link rel="canonical" href="https://420beans.vercel.app/product.html">
   <meta property="og:type" content="product">
+  <meta property="og:site_name" content="420 Beans">
+  <meta property="og:title" content="Продукт — 420 Beans">
+  <meta property="og:description" content="Детайли за кафе от 420 Beans — произход, печене, грамажи и цени.">
+  <meta property="og:url" content="https://420beans.vercel.app/product.html">
+  <meta property="og:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Продукт — 420 Beans">
+  <meta name="twitter:description" content="Детайли за кафе от 420 Beans — произход, печене, грамажи и цени.">
+  <meta name="twitter:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
   <meta name="theme-color" content="#1A1512">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -176,8 +187,13 @@
       crumb.textContent = name;
       document.title = name + ' — 420 Beans';
       const metaDesc = [region, notes].filter(Boolean).join(' · ') || '420 Beans specialty coffee.';
-      let md = document.querySelector('meta[name="description"]'); if(md) md.setAttribute('content', metaDesc);
-      let can = document.querySelector('link[rel="canonical"]'); if(!can){ can=document.createElement('link'); can.rel='canonical'; document.head.appendChild(can); } can.href = location.origin + location.pathname + '?id=' + encodeURIComponent(pid);
+      const productPath = location.pathname + '?id=' + encodeURIComponent(pid);
+      if(window.SEO){
+        window.SEO.setPage({ title: name + ' — 420 Beans', description: metaDesc, image: img || window.SEO.defaultOgImage, path: productPath, type: 'product' });
+      } else {
+        let md = document.querySelector('meta[name="description"]'); if(md) md.setAttribute('content', metaDesc);
+        let can = document.querySelector('link[rel="canonical"]'); if(!can){ can=document.createElement('link'); can.rel='canonical'; document.head.appendChild(can); } can.href = location.origin + productPath;
+      }
 
       const metaRows = [];
       if(region) metaRows.push('<div><span>'+esc(tr('Регион','Region'))+'</span>'+esc(region)+'</div>');

@@ -1,15 +1,22 @@
 <!DOCTYPE html>
-<html lang="bg">
+<html lang="bg" data-seo-path="/blog.html">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="./seo.js"></script>
 <title>Блог — 420 Beans</title>
 <meta name="description" content="420 Beans журнал: кафе, произход, процес и приготвяне.">
-<link rel="canonical" href="https://420beans.com/blog.html">
+<link rel="canonical" href="https://420beans.vercel.app/blog.html">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Блог — 420 Beans">
 <meta property="og:description" content="420 Beans журнал: кафе, произход, процес и приготвяне.">
+<meta property="og:url" content="https://420beans.vercel.app/blog.html">
+<meta property="og:site_name" content="420 Beans">
+<meta property="og:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Блог — 420 Beans">
+<meta name="twitter:description" content="420 Beans журнал: кафе, произход, процес и приготвяне.">
+<meta name="twitter:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Mono:wght@300;400&display=swap">
@@ -141,7 +148,7 @@ async function load(){
       const title=esc(p.title||'Untitled'); const excerpt=esc(p.excerpt||'');
       const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
       const author = p.author_name ? esc(p.author_name) : '';
-      const postUrl = 'post.html?slug='+slug+'&locale='+encodeURIComponent(p.locale||locale);
+      const postUrl = ((p.locale||locale)==='en'?'/en/blog/':'/blog/') + slug;
       const body = renderContent(p.content || '');
       return `<article class="post">
         ${img?'<img class="post-cover" src="'+esc(img)+'" alt="'+esc(p.cover_alt||p.title||'')+'" loading="lazy">':''}

@@ -72,6 +72,14 @@ async function recordAudit(client, { postId, actor, action, fromStatus, toStatus
 }
 
 module.exports = async (req, res) => {
+  // /sitemap.xml -> /api/posts?sitemap=1 (see vercel.json).
+  // Kept here on purpose: adding a separate function would exceed the Hobby
+  // 12-function limit. Sitemap output is public data only, no auth involved.
+  if ((req.method === 'GET' || req.method === 'HEAD') && String((req.query || {}).sitemap || '') === '1') {
+    const { handleSitemap } = require('../lib/sitemap');
+    return handleSitemap(req, res);
+  }
+
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
