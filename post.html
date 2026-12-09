@@ -252,9 +252,10 @@ async function load(){
     const desc=p.seo_description||p.excerpt||'';
     const fullTitle=title+' — 420 Beans';
     const canonPath=postPathFor(p.locale||locale, p.slug||slug);
-    const img=safeUrl(p.cover_image_url||p.og_image_url);
+    const img=safeUrl(p.cover_image_url);                        // hero image
+    const shareImage=safeUrl(p.og_image_url||p.cover_image_url); // social sharing
     if(window.SEO){
-      window.SEO.setArticle({ title: fullTitle, description: desc, image: img || window.SEO.defaultOgImage, path: canonPath });
+      window.SEO.setArticle({ title: fullTitle, description: desc, image: shareImage || window.SEO.defaultOgImage, path: canonPath });
     } else {
       document.title=fullTitle;
       setMeta('description', desc);
@@ -264,6 +265,7 @@ async function load(){
       if(!can){ can=document.createElement('link'); can.rel='canonical'; can.id='canonical'; document.head.appendChild(can); }
       can.setAttribute('href', location.origin+canonPath);
       setMeta('og:url', location.origin+canonPath, 'property');
+      if(shareImage) setMeta('og:image', shareImage, 'property');
     }
     document.getElementById('title').textContent=p.title||'Untitled';
     const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
@@ -273,8 +275,8 @@ async function load(){
     document.getElementById('meta').textContent=[p.category,date,p.author_name,readLabel].filter(Boolean).join(' · ');
     if(p.published_at) setMeta('article:published_time', new Date(p.published_at).toISOString(), 'property');
     if(p.updated_at||p.published_at) setMeta('article:modified_time', new Date(p.updated_at||p.published_at).toISOString(), 'property');
-    setArticleJsonLd(p, canonPath, img, locale);
-    if(img){ const c=document.getElementById('cover'); c.src=img; c.alt=p.cover_alt||p.title||''; c.style.display='block'; setMeta('og:image', img, 'property'); }
+    setArticleJsonLd(p, canonPath, img || shareImage, locale);
+    if(img){ const c=document.getElementById('cover'); c.src=img; c.alt=p.cover_alt||p.title||''; c.style.display='block'; }
     document.getElementById('content').innerHTML=renderContent(p.content||p.excerpt||'');
     fillIntro(p, locale);
     buildToc(locale);
