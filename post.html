@@ -82,8 +82,8 @@ function renderContent(raw){
 }
 function setMeta(name, content, attr='name'){ let el=document.querySelector(`meta[${attr}="${name}"]`); if(!el){ el=document.createElement('meta'); el.setAttribute(attr,name); document.head.appendChild(el); } el.setAttribute('content', content||''); }
 function absUrl(u){ u=String(u||'').trim(); if(!u) return ''; if(/^https?:\/\//i.test(u)) return u; return location.origin + (u.charAt(0)==='/'?'':'/') + u; }
-// Public article address: /blog/<slug> (bg) or /en/blog/<slug> (en).
-function postPathFor(locale, slug){ return (locale==='en'?'/en/blog/':'/blog/') + encodeURIComponent(slug); }
+// Public article address: /blog/<slug>; ?locale=en selects English.
+function postPathFor(locale, slug){ return '/blog/' + encodeURIComponent(slug) + (locale==='en' ? '?locale=en' : ''); }
 // BlogPosting structured data so Google can show the article properly.
 function setArticleJsonLd(p, canonPath, img, locale){
   const el = document.getElementById('post-jsonld') || (() => {
@@ -162,7 +162,7 @@ function renderRelated(items, locale){
   if(head) head.textContent=locale==='bg'?'Още статии':'More articles';
   grid.innerHTML = items.map(p=>{
     const img=safeUrl(p.cover_image_url||'');
-    const postUrl = ((p.locale||locale)==='en'?'/en/blog/':'/blog/') + encodeURIComponent(p.slug||'');
+    const postUrl = postPathFor(p.locale||locale, p.slug||'');
     const title=esc(p.title||'Untitled');
     const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
     const cat=p.category?esc(p.category):'';

@@ -132,22 +132,51 @@ describe("static pages: social + search metadata", () => {
 });
 
 describe("clean article URLs (/blog/<slug>)", () => {
-  it("vercel.json rewrites both locales to the article page", () => {
+  it("vercel.json rewrites /blog/<slug> to server-rendered output", () => {
     const config = JSON.parse(read("vercel.json"));
-    const bg = (config.rewrites || []).find((r) => r.source === "/blog/:slug");
-    const en = (config.rewrites || []).find((r) => r.source === "/en/blog/:slug");
-    expect(bg, "bg rewrite").toBeTruthy();
-    expect(bg.destination).toBe("/post.html?slug=:slug&locale=bg");
-    expect(en, "en rewrite").toBeTruthy();
-    expect(en.destination).toBe("/post.html?slug=:slug&locale=en");
-    // The article rewrites must never swallow /blog.html itself.
-    expect(bg.source).not.toBe("/blog.html");
+    const article = (config.rewrites || []).find((r) => r.source === "/blog/:slug");
+    expect(article, "article rewrite").toBeTruthy();
+    expect(article.destination).toBe("/api/posts?render=html&slug=:slug");
+    // The article rewrite must never swallow /blog.html itself.
+    expect(article.source).not.toBe("/blog.html");
+    // Locale query params (?locale=en) are passed through to the renderer.
+    expect(article.destination).not.toContain("locale=bg");
+    // The preview-only /en/blog scheme is gone; language is ?locale=.
+    expect((config.rewrites || []).some((r) => r.source === "/en/blog/:slug")).toBe(false);
+    // Existing rewrites are preserved.
+    expect((config.rewrites || []).some((r) => r.source === "/sitemap.xml")).toBe(true);
+    expect((config.rewrites || []).some((r) => r.source === "/admin/:path*")).toBe(true);
+    expect((config.rewrites || []).some((r) => r.source === "/admin")).toBe(true);
+  });
+
+  it("legacy /post.html?slug=X[&locale=Y] permanently redirects to /blog/X[?locale=Y]", () => {
+    const config = JSON.parse(read("vercel.json"));
+    const redirects = config.redirects || [];
+    const withLocale = redirects.find((r) =>
+      r.source === "/post.html" &&
+      (r.has || []).some((h) => h.type === "query" && h.key === "slug") &&
+      (r.has || []).some((h) => h.type === "query" && h.key === "locale")
+    );
+    const slugOnly = redirects.find((r) =>
+      r.source === "/post.html" &&
+      (r.has || []).some((h) => h.type === "query" && h.key === "slug") &&
+      !(r.has || []).some((h) => h.type === "query" && h.key === "locale")
+    );
+    expect(withLocale, "redirect with locale").toBeTruthy();
+    expect(withLocale.destination).toBe("/blog/:slug?locale=:locale");
+    expect(withLocale.permanent, "HTTP 301").toBe(true);
+    expect(slugOnly, "redirect slug only").toBeTruthy();
+    expect(slugOnly.destination).toBe("/blog/:slug");
+    expect(slugOnly.permanent).toBe(true);
+    // matching query params are captured as named params
+    const slugMatcher = (withLocale.has || []).find((h) => h.key === "slug");
+    expect(slugMatcher.value).toContain("(?<slug>");
   });
 
   it("the blog list links to clean URLs, not the query form", () => {
     const html = read("blog.html");
     expect(html).toContain("'/blog/'");
-    expect(html).toContain("'/en/blog/'");
+    expect(html).toContain("'?locale=en'");
     expect(html).not.toContain("post.html?slug=");
   });
 
@@ -170,9 +199,9 @@ describe("clean article URLs (/blog/<slug>)", () => {
   it("the article page derives canonical, og:url and JSON-LD from the clean path", () => {
     const html = read(ARTICLE_PAGE);
     expect(html).toContain("function postPathFor(");
-    expect(html).toContain("'/en/blog/'");
+    expect(html).toContain("'?locale=en'");
     expect(html).toContain("const canonPath=postPathFor(");
-    expect(html).toContain("setArticleJsonLd(p, canonPath, img, locale)");
+    expect(html).toContain("setArticleJsonLd(p, canonPath, img || shareImage, locale)");
     // Legacy /post.html?slug=... still resolves, but canonicalises to the clean URL.
     expect(html).toContain("params.get('slug')");
     expect(html).not.toContain("420beans.com");
@@ -187,7 +216,7 @@ describe("clean article URLs (/blog/<slug>)", () => {
   it("the sitemap emits clean URLs for both locales", () => {
     const { postPath } = require("../lib/sitemap.js");
     expect(postPath({ slug: "kafe", locale: "bg" })).toBe("/blog/kafe");
-    expect(postPath({ slug: "kafe", locale: "en" })).toBe("/en/blog/kafe");
+    expect(postPath({ slug: "kafe", locale: "en" })).toBe("/blog/kafe?locale=en");
     expect(postPath({ slug: "kafe" })).toBe("/blog/kafe");
   });
 });

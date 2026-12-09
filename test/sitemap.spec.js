@@ -144,7 +144,7 @@ describe("sitemap: public entries", () => {
       posts: [published({ slug: "kafe & chai/2", locale: "en" })],
     });
     const article = entries.find((e) => e.loc.includes("/blog/"));
-    expect(article.loc).toBe(SITE + "/en/blog/kafe%20%26%20chai%2F2");
+    expect(article.loc).toBe(SITE + "/blog/kafe%20%26%20chai%2F2?locale=en");
     expect(article.loc).not.toContain(" ");
   });
 

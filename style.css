@@ -1188,3 +1188,6 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
   .related-grid { grid-template-columns: 1fr; }
   .article-shop-cta { margin: 20px 0 36px; }
 }
+
+.article-cover-fallback { width:100%; max-height:460px; margin:0 0 36px; }
+.blog-cover-fallback { width:100%; max-height:460px; margin:0 0 36px; }

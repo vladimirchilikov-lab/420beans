@@ -89,7 +89,7 @@ async function load(){
       const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
       const author=p.author_name?esc(p.author_name):'';
       const category=p.category?esc(p.category):'';
-      const postUrl = ((p.locale||locale)==='en'?'/en/blog/':'/blog/') + slug;
+      const postUrl = '/blog/' + slug + ((p.locale||locale)==='en' ? '?locale=en' : '');
       const text = previewText(p.excerpt || '', 280);
       return `<article class="post">
         ${img?'<a class="post-cover-link" href="'+postUrl+'" tabindex="-1" aria-hidden="true"><img class="post-cover" src="'+esc(img)+'" alt="'+esc(p.cover_alt||p.title||'')+'" loading="lazy"></a>':'<div class="post-cover-link post-cover-fallback" aria-hidden="true">'+(category||'420 Beans')+'</div>'}

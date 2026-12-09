@@ -95,10 +95,10 @@
     setOgImage: setOgImage
   };
 
-  // /blog/<slug> and /en/blog/<slug> serve the article page; its canonical is
+  // /blog/<slug>[?locale=en] serves the article page; its canonical is
   // built from the loaded article, so no generic canonical may be written here.
   function isArticleRoute() {
-    try { return /^\/(en\/)?blog\/[^/]+\/?$/.test(window.location.pathname); } catch (_) { return false; }
+    try { return /^\/blog\/[^/]+\/?$/.test(window.location.pathname); } catch (_) { return false; }
   }
 
   // Runs after parsing on purpose: while the parser is still inside <head>

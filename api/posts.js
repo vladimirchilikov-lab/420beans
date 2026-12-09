@@ -2,6 +2,7 @@ const { verifyToken } = require('../lib/admin-auth');
 const { rateLimit } = require('../lib/rate-limit');
 const { sanitizeText, sanitizeRichContent, isSafeUrl, hasDangerousContent } = require('../lib/sanitize');
 const { createPreviewToken, verifyPreviewToken } = require('../lib/preview-token');
+const { getSiteUrl } = require('../lib/site-url');
 const {
   ALLOWED_STATUSES, requireRole, isValidScheduledAt, toPublicPost,
   toAdminPost, makeRequestId, isPubliclyVisible,
@@ -69,6 +70,92 @@ async function recordAudit(client, { postId, actor, action, fromStatus, toStatus
       metadata: { ...(metadata || {}), request_id: requestId || null },
     });
   } catch (e) { console.error('audit insert error'); }
+}
+
+// -----------------------------------------------------
+// SSR: GET /blog/<slug> → /api/posts?render=html&slug=…&locale=…
+// Server-rendered public article. 404 (noindex) when nothing publicly visible.
+// No extra Vercel function: reuses this one (12-function Hobby limit).
+// -----------------------------------------------------
+const ARTICLE_SELECT = [
+  'id', 'title', 'slug', 'locale', 'excerpt', 'content',
+  'cover_image_url', 'cover_alt', 'seo_title', 'seo_description',
+  'tags', 'published_at', 'created_at', 'updated_at',
+  'translation_group_id', 'scheduled_at', 'status',
+  'category', 'author_name', 'og_image_url', 'deleted_at',
+].join(', ');
+
+function htmlResponse(res, status, html, cache) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', cache || (status === 200 ? 'public, max-age=0, s-maxage=300, stale-while-revalidate=600' : 'no-store'));
+  return res.status(status).send(html);
+}
+
+async function renderArticleHtml(req, res) {
+  const { renderArticlePage, renderNotFoundPage } = require('../lib/blog-page');
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8'); // htmlResponse overrides on rendered output
+  const query = req.query || {};
+  const slug = String(query.slug || '').trim();
+  const locale = query.locale === 'en' ? 'en' : 'bg';
+  const siteUrl = getSiteUrl();
+
+  if (!slug) return htmlResponse(res, 404, renderNotFoundPage(locale));
+  if (!supabaseAnon) return res.status(500).send('Internal server error');
+
+  let post = null;
+  try {
+    const { data, error } = await supabaseAnon
+      .from('posts')
+      .select(ARTICLE_SELECT)
+      .eq('slug', slug)
+      .eq('locale', locale)
+      .is('deleted_at', null)
+      .limit(1);
+    if (error) { console.error('SSR article error'); return res.status(500).send('Internal server error'); }
+    post = (data || [])[0] || null;
+  } catch (_) {
+    console.error('SSR article error');
+    return res.status(500).send('Internal server error');
+  }
+
+  if (!post || !isPubliclyVisible(post)) {
+    return htmlResponse(res, 404, renderNotFoundPage(locale));
+  }
+
+  // Related articles (up to 3, same language) + translation for hreflang/lang switch.
+  let related = [];
+  try {
+    const { data } = await supabaseAnon
+      .from('posts')
+      .select(ARTICLE_SELECT)
+      .eq('locale', locale)
+      .is('deleted_at', null)
+      .order('published_at', { ascending: false })
+      .limit(50);
+    related = (data || [])
+      .filter(p => p && p.slug !== post.slug && isPubliclyVisible(p))
+      .slice(0, 3);
+  } catch (_) { related = []; }
+
+  let translations = [{ locale, slug: post.slug }];
+  if (post.translation_group_id) {
+    try {
+      const { data } = await supabaseAnon
+        .from('posts')
+        .select('slug, locale, status, scheduled_at, deleted_at, published_at')
+        .eq('translation_group_id', post.translation_group_id)
+        .is('deleted_at', null);
+      const extra = (data || []).filter(p => p && p.slug && isPubliclyVisible(p));
+      const seen = new Set(translations.map(t => t.locale + ':' + t.slug));
+      for (const t of extra) {
+        const key = t.locale + ':' + t.slug;
+        if (!seen.has(key)) { translations.push({ locale: t.locale, slug: t.slug }); seen.add(key); }
+      }
+    } catch (_) { /* keep self only */ }
+  }
+
+  const html = renderArticlePage(post, { siteUrl, related, translations });
+  return htmlResponse(res, 200, html);
 }
 
 module.exports = async (req, res) => {
@@ -146,6 +233,11 @@ module.exports = async (req, res) => {
     return authResult && authResult.reason === 'invalid'
       ? 'Token verification failed'
       : 'Missing token';
+  }
+
+  // SSR article pages: GET /blog/<slug>[?locale=en] rendered server-side.
+  if (req.method === 'GET' && String((req.query || {}).render || '') === 'html') {
+    return renderArticleHtml(req, res);
   }
 
   // -----------------------------------------------------

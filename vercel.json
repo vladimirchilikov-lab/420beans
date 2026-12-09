@@ -1,10 +1,26 @@
 {
   "rewrites": [
     { "source": "/sitemap.xml", "destination": "/api/posts?sitemap=1" },
-    { "source": "/en/blog/:slug", "destination": "/post.html?slug=:slug&locale=en" },
-    { "source": "/blog/:slug", "destination": "/post.html?slug=:slug&locale=bg" },
+    { "source": "/blog/:slug", "destination": "/api/posts?render=html&slug=:slug" },
     { "source": "/admin/:path*", "destination": "/admin/index.html" },
     { "source": "/admin", "destination": "/admin/index.html" }
+  ],
+  "redirects": [
+    {
+      "source": "/post.html",
+      "has": [
+        { "type": "query", "key": "slug", "value": "(?<slug>.*)" },
+        { "type": "query", "key": "locale", "value": "(?<locale>.*)" }
+      ],
+      "destination": "/blog/:slug?locale=:locale",
+      "permanent": true
+    },
+    {
+      "source": "/post.html",
+      "has": [ { "type": "query", "key": "slug", "value": "(?<slug>.*)" } ],
+      "destination": "/blog/:slug",
+      "permanent": true
+    }
   ],
   "headers": [
     {
