@@ -164,8 +164,7 @@ describe("clean article URLs (/blog/<slug>)", () => {
     expect(html).toContain('src="/seo.js"');
     expect(html).toContain('href="/style.css"');
     expect(html).toContain('href="/" class="nav-logo"');
-    expect(html).toContain('href="/blog.html" id="back-link"');
-    expect(html).toContain("back.href='/blog.html?locale='");
+    expect(html).toContain('href="/" class="nav-shop" id="shop-link"');
   });
 
   it("the article page derives canonical, og:url and JSON-LD from the clean path", () => {
@@ -204,7 +203,7 @@ describe("client-side metadata for dynamic pages", () => {
 
   it("the translation link points at the clean URL of the other locale", () => {
     const html = read(ARTICLE_PAGE);
-    expect(html).toContain("a.href=postPathFor(tr.locale, tr.slug)");
+    expect(html).toContain("location.href = postPathFor(tr.locale, tr.slug);");
     expect(html).not.toContain("post.html?slug=");
   });
 

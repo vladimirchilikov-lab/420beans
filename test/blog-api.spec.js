@@ -115,8 +115,9 @@ describe("Blog API — Single Post GET (body included)", () => {
     await postsHandler({ method: "GET", headers: {}, body: undefined }, res);
 
     const sel = chain.select.mock.calls[0]?.[0] || "";
+    // Lists stay light: short description in, body out.
     expect(sel).not.toContain("content");
-    expect(sel).not.toContain("excerpt");
+    expect(sel).toContain("excerpt");
   });
 
   it("public slug GET includes excerpt/content and filters by slug", async () => {

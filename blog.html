@@ -19,57 +19,26 @@
 <meta name="twitter:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Mono:wght@300;400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=Source+Serif+4:wght@400;600;700&display=swap">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
 <link rel="stylesheet" href="./style.css">
-<style>
-body{font-family:'DM Mono',monospace;background:#0a0a0a;color:#f0ece4;margin:0}
-h1,h2,h3{font-family:'Playfair Display',serif}
-main{max-width:860px;margin:0 auto;padding:120px 24px 64px}
-a{color:#c8a96e}
-.toolbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin:16px 0 24px}
-.toolbar select,.toolbar button{background:#111;color:#f0ece4;border:1px solid rgba(240,236,228,.2);padding:8px 12px;font:inherit}
-.posts{display:flex;flex-direction:column;gap:40px;margin-top:24px}
-.post{border:1px solid rgba(240,236,228,.12);padding:24px;background:#111}
-.post-cover{width:100%;max-height:420px;object-fit:cover;background:#1a1a1a;margin-bottom:16px;display:block}
-.post-meta{opacity:.8;font-size:.85rem;margin-bottom:8px;display:flex;gap:10px;flex-wrap:wrap}
-.post-title{margin:0 0 12px;font-size:2rem;line-height:1.2}
-.post-title a{color:inherit;text-decoration:none}
-.post-title a:hover{color:#c8a96e}
-.post-excerpt{opacity:.9;margin:0 0 18px;line-height:1.7}
-.content{line-height:1.85;color:#f0ece4;font-size:1rem}
-.content p{margin:0 0 1em;color:#f0ece4}
-.content h1,.content h2,.content h3{color:#f0ece4;margin:1.4em 0 .6em;line-height:1.25}
-.content ul,.content ol{margin:0 0 1em 1.2em;color:#f0ece4}
-.content li{margin:.35em 0}
-.content strong{color:#fff}
-.content a{color:#c8a96e}
-.content img{max-width:100%;height:auto;display:block;margin:12px 0}
-.post-permalink{margin-top:18px;font-size:.85rem}
-.muted{opacity:.8;font-size:.85rem}.err{color:#ffb4b4}
-.pager{display:flex;gap:12px;align-items:center;margin-top:28px;flex-wrap:wrap}
-.pager button{background:#111;color:#f0ece4;border:1px solid rgba(240,236,228,.2);padding:8px 14px;font:inherit;cursor:pointer}
-.pager button:disabled{opacity:.4;cursor:not-allowed}
-@media (max-width:640px){
-  main{padding:100px 16px 48px}
-  .post{padding:16px}
-  .post-title{font-size:1.6rem}
-  .post-cover{max-height:260px}
-}
-</style>
 </head>
 <body class="page-simple">
-<nav id="mainNav"><a href="./" class="nav-logo">420 <span>Beans</span></a><div class="nav-right"><a href="./" class="btn-ghost">← Начало</a></div></nav>
-<main>
+<nav id="mainNav">
+  <a href="/" class="nav-logo">420 <span>Beans</span></a>
+  <div class="nav-right">
+    <a href="/" class="nav-shop" id="shop-link">Магазин</a>
+    <div class="lang-switcher">
+      <button class="lang-btn active" id="btnBG" type="button" onclick="setBlogLang('bg')">БГ</button>
+      <button class="lang-btn" id="btnEN" type="button" onclick="setBlogLang('en')">EN</button>
+    </div>
+  </div>
+</nav>
+<main class="blog-main blog-list">
   <p class="status-eyebrow">Журнал</p>
-  <h1 id="page-title">Блог</h1>
-  <div class="toolbar">
-    <label class="muted" for="locale">Език</label>
-    <select id="locale" aria-label="Език">
-      <option value="bg" selected>Български</option>
-      <option value="en">English</option>
-    </select>
-    <button id="active-filter" type="button" style="display:none;background:#111;color:#f0ece4;border:1px solid rgba(240,236,228,.2);padding:8px 12px;font:inherit;cursor:pointer"></button>
+  <h1 id="page-title" class="blog-list-title">Блог</h1>
+  <div class="toolbar" id="blog-toolbar">
+    <button id="active-filter" type="button" style="display:none"></button>
   </div>
   <p class="muted" id="status" aria-live="polite">Зареждане...</p>
   <div class="posts" id="posts"></div>
@@ -80,41 +49,17 @@ a{color:#c8a96e}
   </div>
 </main>
 <footer class="page-footer"><p>© 2026 420 Beans. Всички права запазени.</p></footer>
+<script src="./blog-render.js"></script>
 <script>
 const LIMIT = 10;
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
 function safeUrl(u){u=String(u==null?'':u).trim(); return /^(https?:\/\/|\/(?!\/))/i.test(u)?u:'';}
 function getParams(){ const p=new URLSearchParams(location.search); return { locale: ((p.get('locale')||'bg').toLowerCase()==='en'?'en':'bg'), page: Math.max(1, parseInt(p.get('page')||'1',10)||1), category:(p.get('category')||'').trim(), tag:(p.get('tag')||'').trim() }; }
 function setParams(locale,page,category='',tag=''){ const p=new URLSearchParams(location.search); p.set('locale',locale); p.set('page',String(page)); if(category) p.set('category',category); else p.delete('category'); if(tag) p.set('tag',tag); else p.delete('tag'); history.replaceState(null,'',location.pathname+'?'+p.toString()); }
-function uiText(locale){ return locale==='bg' ? {loading:'Зареждане...', empty:'Все още няма публикувани статии.', err:'Статиите не могат да се заредят.', prev:'← Назад', next:'Напред →', page:'Страница', clear:'Изчисти филтър', readMore:'Отвори отделната страница'} : {loading:'Loading posts...', empty:'No published posts yet.', err:'Unable to load posts.', prev:'← Previous', next:'Next →', page:'Page', clear:'Clear filter', readMore:'Open article page'}; }
-function renderContent(raw){
-  const s=String(raw||'');
-  // no HTML rendering from API content on list page; render as safe markdown-like text
-  const lines = s.replace(/\r\n/g,'\n').split('\n');
-  let html=''; let para=[]; let listType=null;
-  const flushPara=()=>{ if(para.length){ html += '<p>'+para.join('<br>')+'</p>'; para=[]; } };
-  const closeList=()=>{ if(listType){ html += '</'+listType+'>'; listType=null; } };
-  for(const rawLine of lines){
-    const line = rawLine.trimEnd();
-    const h = line.match(/^(#{1,3})\s+(.*)$/);
-    const ul = line.match(/^[-*]\s+(.*)$/);
-    const ol = line.match(/^\d+\.\s+(.*)$/);
-    if(!line.trim()){ flushPara(); closeList(); continue; }
-    if(h){ flushPara(); closeList(); const lvl=h[1].length; html += '<h'+lvl+'>'+esc(h[2].trim())+'</h'+lvl+'>'; continue; }
-    if(ul){ flushPara(); if(listType!=='ul'){ closeList(); listType='ul'; html+='<ul>'; } html += '<li>'+esc(ul[1].trim())+'</li>'; continue; }
-    if(ol){ flushPara(); if(listType!=='ol'){ closeList(); listType='ol'; html+='<ol>'; } html += '<li>'+esc(ol[1].trim())+'</li>'; continue; }
-    closeList(); para.push(esc(line.trim()));
-  }
-  flushPara(); closeList();
-  return html || '';
-}
-async function fetchFullPost(slug, locale){
-  try{
-    const r = await fetch('/api/posts?slug='+encodeURIComponent(slug)+'&locale='+encodeURIComponent(locale), {headers:{'Accept':'application/json'}});
-    const data = await r.json().catch(()=>({}));
-    if(!r.ok) return null;
-    return (data.posts||[])[0] || null;
-  }catch(_){ return null; }
+function uiText(locale){ return locale==='bg' ? {loading:'Зареждане...', empty:'Все още няма публикувани статии.', err:'Статиите не могат да се заредят.', prev:'← Назад', next:'Напред →', page:'Страница', clear:'Изчисти филтър', readMore:'Прочети'} : {loading:'Loading posts...', empty:'No published posts yet.', err:'Unable to load posts.', prev:'← Previous', next:'Next →', page:'Page', clear:'Clear filter', readMore:'Read'}; }
+function previewText(raw, max){
+  if(window.BlogRender) return window.BlogRender.preview(raw, max || 280);
+  return String(raw||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().slice(0, max || 280);
 }
 async function load(){
   const {locale,page,category,tag}=getParams();
@@ -122,9 +67,8 @@ async function load(){
   const status=document.getElementById('status'); const root=document.getElementById('posts'); const pager=document.getElementById('pager');
   const t=uiText(locale);
   document.documentElement.lang=locale;
-  document.getElementById('locale').value=locale;
   document.getElementById('page-title').textContent=locale==='bg'?'Блог':'Blog';
-  document.getElementById('prev').textContent=t.prev; document.getElementById('next').textContent=t.next;
+  setActiveBlogLang(locale);
   const active=document.getElementById('active-filter');
   if(active){ if(category||tag){ active.style.display='inline-flex'; active.textContent=(category?('Category: '+category):('Tag: '+tag))+' ×'; active.onclick=()=>{ setParams(locale,1,'',''); load(); }; } else { active.style.display='none'; active.onclick=null; } }
   status.textContent=t.loading; status.className='muted'; root.innerHTML=''; pager.style.display='none';
@@ -138,27 +82,35 @@ async function load(){
     const posts=Array.isArray(data.posts)?data.posts:[];
     if(!posts.length){ const filtered=!!(category||tag); status.textContent = filtered ? (locale==='bg'?'Няма статии за този филтър.':'No posts match this filter.') : (page>1 ? t.err : t.empty); status.className = 'muted'; return; }
     status.textContent='';
-    // Fetch full content for each post so content is readable directly on the blog page.
-    const fullPosts = await Promise.all(posts.map(async (p) => {
-      const full = await fetchFullPost(p.slug, p.locale || locale);
-      return full || p;
-    }));
-    root.innerHTML = fullPosts.map(p=>{
+    // One request only; /api/posts returns every field the card needs.
+    root.innerHTML = posts.map(p=>{
       const img=safeUrl(p.cover_image_url); const slug=encodeURIComponent(p.slug||'');
-      const title=esc(p.title||'Untitled'); const excerpt=esc(p.excerpt||'');
+      const title=esc(p.title||'Untitled');
       const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
-      const author = p.author_name ? esc(p.author_name) : '';
+      const author=p.author_name?esc(p.author_name):'';
+      const category=p.category?esc(p.category):'';
       const postUrl = ((p.locale||locale)==='en'?'/en/blog/':'/blog/') + slug;
-      const body = renderContent(p.content || '');
+      const text = previewText(p.excerpt || '', 280);
       return `<article class="post">
-        ${img?'<img class="post-cover" src="'+esc(img)+'" alt="'+esc(p.cover_alt||p.title||'')+'" loading="lazy">':''}
-        <div class="post-meta">${date?'<span>'+esc(date)+'</span>':''}${author?'<span>· '+author+'</span>':''}</div>
-        <h2 class="post-title"><a href="${postUrl}">${title}</a></h2>
-        ${excerpt && !body ? '<p class="post-excerpt">'+excerpt+'</p>' : ''}
-        <div class="content">${body || '<p class="post-excerpt">'+excerpt+'</p>'}</div>
-        <div class="post-permalink"><a href="${postUrl}">${esc(t.readMore)}</a></div>
+        ${img?'<a class="post-cover-link" href="'+postUrl+'" tabindex="-1" aria-hidden="true"><img class="post-cover" src="'+esc(img)+'" alt="'+esc(p.cover_alt||p.title||'')+'" loading="lazy"></a>':'<div class="post-cover-link post-cover-fallback" aria-hidden="true">'+(category||'420 Beans')+'</div>'}
+        <div class="post-body">
+          <div class="post-meta">${category?'<span class="post-cat">'+category+'</span>':''}${date?'<span>'+esc(date)+'</span>':''}${author?'<span>'+author+'</span>':''}</div>
+          <h2 class="post-title"><a href="${postUrl}">${title}</a></h2>
+          ${text?'<p class="post-excerpt">'+esc(text)+'</p>':''}
+          <a class="post-more" href="${postUrl}">${esc(t.readMore)}</a>
+        </div>
       </article>`;
     }).join('');
+    // A broken cover must not show a broken image: swap in a fallback block.
+    root.querySelectorAll('img.post-cover').forEach(img=>{
+      img.addEventListener('error', function(){
+        const replacement=document.createElement('div');
+        replacement.className='post-cover-link post-cover-fallback';
+        replacement.setAttribute('aria-hidden','true');
+        replacement.textContent = img.alt || '420 Beans';
+        (img.parentNode || img).replaceWith(replacement);
+      }, {once:true});
+    });
     const hasNext = posts.length === LIMIT;
     pager.style.display='flex';
     document.getElementById('prev').disabled = page<=1;
@@ -166,7 +118,14 @@ async function load(){
     document.getElementById('page-info').textContent = t.page + ' ' + page;
   }catch(e){ status.textContent=t.err; status.className='err'; }
 }
-document.getElementById('locale').addEventListener('change', e=>{ const p=getParams(); setParams(e.target.value,1,p.category,p.tag); load(); });
+function setBlogLang(lang){ const p=getParams(); setParams(lang==='en'?'en':'bg',1,p.category,p.tag); load(); }
+function setActiveBlogLang(locale){
+  const bg=document.getElementById('btnBG'); const en=document.getElementById('btnEN');
+  if(bg) bg.classList.toggle('active', locale==='bg');
+  if(en) en.classList.toggle('active', locale==='en');
+  const shop=document.getElementById('shop-link'); if(shop) shop.textContent=locale==='bg'?'Магазин':'Shop';
+}
+window.setBlogLang = setBlogLang;
 document.getElementById('prev').addEventListener('click', ()=>{ const p=getParams(); if(p.page>1){ setParams(p.locale,p.page-1,p.category,p.tag); load(); } });
 document.getElementById('next').addEventListener('click', ()=>{ const p=getParams(); setParams(p.locale,p.page+1,p.category,p.tag); load(); });
 load();

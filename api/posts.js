@@ -220,7 +220,7 @@ module.exports = async (req, res) => {
     // Admin projection: keep CMS-operational fields; sensitive internal fields
     // (preview tokens, ai_metadata, actor IDs) are redacted from responses below.
     const adminListFields = sharedFields + ', ai_assisted, last_autosaved_at, deleted_at, post_sources(post_id, source_url, source_title, source_type)';
-    const publicListFields = sharedFields;
+    const publicListFields = sharedFields + ', excerpt'; // short description for list cards; body (content) stays out of lists
     const isSingle = Boolean(slug || id || isPreviewRequest);
     let selectQuery = (isAdmin && !isPreviewRequest) ? adminListFields : publicListFields;
     if (isSingle) selectQuery += ', ' + singleFields;
