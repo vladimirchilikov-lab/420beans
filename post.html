@@ -13,11 +13,12 @@
 <meta property="og:site_name" content="420 Beans">
 <meta property="og:title" id="og-title" content="Статия — 420 Beans">
 <meta property="og:description" id="og-desc" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
-<meta property="og:image" id="og-image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
-<meta name="twitter:card" content="summary_large_image">
+<!-- og:image / twitter:image are set only when a real article image exists;
+     twitter:card is `summary`, or `summary_large_image` when it does. -->
+<meta name="twitter:card" id="twitter-card" content="summary">
 <meta name="twitter:title" id="twitter-title" content="Статия — 420 Beans">
 <meta name="twitter:description" id="twitter-desc" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
-<meta name="twitter:image" id="twitter-image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
+<!-- twitter:image inserted only when a real article image exists. -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=Source+Serif+4:wght@400;600;700&display=swap">
@@ -253,9 +254,9 @@ async function load(){
     const fullTitle=title+' — 420 Beans';
     const canonPath=postPathFor(p.locale||locale, p.slug||slug);
     const img=safeUrl(p.cover_image_url);                        // hero image
-    const shareImage=safeUrl(p.og_image_url||p.cover_image_url); // social sharing
+    const shareImage=safeUrl(p.og_image_url) || safeUrl(p.cover_image_url); // social sharing
     if(window.SEO){
-      window.SEO.setArticle({ title: fullTitle, description: desc, image: shareImage || window.SEO.defaultOgImage, path: canonPath });
+      window.SEO.setArticle({ title: fullTitle, description: desc, image: shareImage || null, path: canonPath });
     } else {
       document.title=fullTitle;
       setMeta('description', desc);

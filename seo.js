@@ -27,6 +27,12 @@
     return el;
   }
 
+  function removeMeta(key, useName) {
+    var attr = useName ? 'name' : 'property';
+    var el = document.head.querySelector('meta[' + attr + '="' + key + '"]');
+    if (el && el.remove) el.remove();
+  }
+
   function ensureMeta(key, useName) {
     var attr = useName ? 'name' : 'property';
     var el = document.head.querySelector('meta[' + attr + '="' + key + '"]');
@@ -56,7 +62,8 @@
     var o = opts || {};
     var title = o.title || '';
     var description = o.description || '';
-    var image = absolute(o.image || DEFAULT_OG_IMAGE);
+    // Article callers can explicitly pass image:null to render no sharing image.
+    var image = o.image === null ? '' : absolute(o.image || DEFAULT_OG_IMAGE);
     var path = o.path || currentPath();
     var type = o.type || 'website';
 
@@ -66,12 +73,17 @@
     if (description) setMeta('og:description', description);
     setMeta('og:type', type);
     setMeta('og:url', absolute(path));
-    setMeta('og:image', image);
+    if (image) {
+      setMeta('og:image', image);
+      setMeta('twitter:image', image, true);
+    } else if (o.image === null) {
+      removeMeta('og:image');
+      removeMeta('twitter:image', true);
+    }
     setCanonical(path);
-    setMeta('twitter:card', 'summary_large_image', true);
+    setMeta('twitter:card', image ? 'summary_large_image' : 'summary', true);
     setMeta('twitter:title', title || document.title, true);
     if (description) setMeta('twitter:description', description, true);
-    setMeta('twitter:image', image, true);
   }
 
   function setArticle(opts) {
@@ -113,9 +125,10 @@
       setMeta('og:url', absolute(autoPath));
     }
 
-    // Fill an empty og:image so shares always have a preview.
+    // Fill an empty og:image so shares always have a preview — except on
+    // article routes, where post.html/SSR chooses image or deliberately none.
     var ogImage = document.head.querySelector('meta[property="og:image"]');
-    if (!ogImage || !ogImage.getAttribute('content')) setOgImage(DEFAULT_OG_IMAGE);
+    if (!isArticleRoute() && (!ogImage || !ogImage.getAttribute('content'))) setOgImage(DEFAULT_OG_IMAGE);
   }
 
   if (document.readyState === 'loading') {

@@ -36,7 +36,7 @@ function extractJsonLd(html, type) {
 
 describe("server-rendered article page", () => {
   it("renders complete unique title, description, canonical, OG, Twitter, lang, single h1", () => {
-    const html = renderArticlePage(basePost(), { siteUrl: SITE });
+    const html = renderArticlePage(basePost({ cover_image_url: "/images/cover.jpg" }), { siteUrl: SITE });
     expect(html.startsWith("<!DOCTYPE html>")).toBe(true);
     expect(html).toContain('<html lang="bg">');
     expect(html.match(/<h1[\s>]/g) || []).toHaveLength(1);
@@ -76,9 +76,21 @@ describe("server-rendered article page", () => {
     const html = renderArticlePage(basePost({ cover_image_url: "/images/cover.jpg" }), { siteUrl: SITE });
     expect(html).toContain(`<img class="blog-cover" src="/images/cover.jpg"`);
     expect(html).toContain(`<meta property="og:image" content="${SITE}/images/cover.jpg">`);
+    // invalid non-empty og_image_url must not block a valid cover_image_url
+    const invalidOg = renderArticlePage(basePost({ og_image_url: "javascript:alert(1)", cover_image_url: "/images/cover.jpg" }), { siteUrl: SITE });
+    expect(invalidOg).toContain(`<meta property="og:image" content="${SITE}/images/cover.jpg">`);
     const noImg = renderArticlePage(basePost(), { siteUrl: SITE });
     expect(noImg).not.toContain('<img class="blog-cover"');
-    expect(noImg).toContain("post-cover-fallback"); // fallback block, no broken image
+    expect(noImg).toContain("post-cover-fallback"); // hero fallback, no broken image
+    expect(noImg).not.toContain('<meta property="og:image"');
+    expect(noImg).not.toContain('<meta name="twitter:image"');
+    expect(noImg).toContain('<meta name="twitter:card" content="summary">');
+    expect(noImg).toContain('<meta property="og:title"');
+    expect(noImg).toContain('<meta property="og:description"');
+    expect(noImg).toContain('<meta name="twitter:title"');
+    expect(noImg).toContain('<meta name="twitter:description"');
+    expect(noImg).not.toContain("Panoramica-de-la-finca");
+    expect(extractJsonLd(noImg, "BlogPosting").image).toBeUndefined();
   });
 
   it("uses SITE_URL for canonical + assets instead of any hardcoded domain", () => {

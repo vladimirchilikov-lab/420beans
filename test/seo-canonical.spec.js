@@ -72,6 +72,7 @@ describe("static pages: canonical", () => {
 });
 
 describe("static pages: social + search metadata", () => {
+  const sharedKeys = ["og:title", "og:description", "og:type", "og:site_name"];
   for (const file of ALL_PAGES) {
     it(`${file} has title, description, og:* and twitter:card`, () => {
       const h = head(read(file));
@@ -81,10 +82,9 @@ describe("static pages: social + search metadata", () => {
 
       const desc = metas(h, "name", "description");
       expect(desc, "meta description").toHaveLength(1);
-      const descValue = contentOf(desc[0]);
-      expect(descValue.trim().length).toBeGreaterThan(20);
+      expect(contentOf(desc[0]).trim().length).toBeGreaterThan(20);
 
-      for (const key of ["og:title", "og:description", "og:type", "og:image", "og:site_name"]) {
+      for (const key of sharedKeys) {
         const found = metas(h, "property", key);
         expect(found, `meta property=${key}`).toHaveLength(1);
         expect(contentOf(found[0]).trim().length).toBeGreaterThan(0);
@@ -92,16 +92,34 @@ describe("static pages: social + search metadata", () => {
 
       const card = metas(h, "name", "twitter:card");
       expect(card, "twitter:card").toHaveLength(1);
-      expect(contentOf(card[0])).toBe("summary_large_image");
+
+      if (file === ARTICLE_PAGE) {
+        // Dynamic article meta; no image means no output + summary card.
+        expect(metas(h, "property", "og:image")).toHaveLength(0);
+        expect(metas(h, "name", "twitter:image")).toHaveLength(0);
+        expect(contentOf(card[0])).toBe("summary");
+      } else {
+        const imageKeys = [...sharedKeys, "og:image"];
+        for (const key of imageKeys.slice(sharedKeys.length)) {
+          const found = metas(h, "property", key);
+          expect(found, `meta property=${key}`).toHaveLength(1);
+          expect(contentOf(found[0]).trim().length).toBeGreaterThan(0);
+        }
+        expect(metas(h, "property", "og:image")).toHaveLength(1);
+        expect(contentOf(metas(h, "property", "og:image")[0]).trim().length).toBeGreaterThan(0);
+        expect(contentOf(card[0])).toBe("summary_large_image");
+      }
     });
 
-    it(`${file} og:image is absolute and the file exists`, () => {
-      const h = head(read(file));
-      const image = contentOf(metas(h, "property", "og:image")[0]);
-      expect(image).toMatch(/^https:\/\/[^/]+\/images\/.+\.(jpg|jpeg|png|webp|svg)$/i);
-      const rel = image.replace(/^https:\/\/[^/]+/, "");
-      expect(fs.existsSync(path.join(ROOT, decodeURIComponent(rel))), `${rel} exists`).toBe(true);
-    });
+    if (file !== ARTICLE_PAGE) {
+      it(`${file} og:image is absolute and the file exists`, () => {
+        const h = head(read(file));
+        const image = contentOf(metas(h, "property", "og:image")[0]);
+        expect(image).toMatch(/^https:\/\/[^/]+\/images\/.+\.(jpg|jpeg|png|webp|svg)$/i);
+        const rel = image.replace(/^https:\/\/[^/]+/, "");
+        expect(fs.existsSync(path.join(ROOT, decodeURIComponent(rel))), `${rel} exists`).toBe(true);
+      });
+    }
   }
 
   it("static pages keep og:url identical to their canonical", () => {
@@ -247,7 +265,9 @@ describe("client-side metadata for dynamic pages", () => {
     expect(js).toContain("window.location.origin");
     expect(js).toContain("DOMContentLoaded");
     expect(js).toContain("data-seo-path");
-    expect(js).toContain("/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg");
+    expect(js).toContain("setOgImage(DEFAULT_OG_IMAGE);"); // non-article pages only
+    expect(read(ARTICLE_PAGE)).not.toContain("Panoramica-de-la-finca");
+    expect(read("lib/blog-page.js")).not.toContain("Panoramica-de-la-finca");
   });
 });
 
