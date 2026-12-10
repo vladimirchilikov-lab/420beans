@@ -153,6 +153,26 @@ describe("server-rendered article page", () => {
     expect(ld.itemListElement[2].name).toBe("Как се прави еспресо");
   });
 
+  it("skips only a matching first body heading, including it in no TOC", () => {
+    const duplicate = renderArticlePage(basePost({
+      title: "Кафе-машина",
+      content: `#  кафе машина!  \n\n## Първи\n\nx\n\n## Втори\n\ny\n\n## Трети\n\nz`,
+    }), { siteUrl: SITE });
+    // matching first heading removed; three real h2s remain + TOC, no extra title h2
+    expect(duplicate).not.toContain("<h2 id=\"kafe-mashina\">Кафе-машина</h2>");
+    expect(duplicate).toContain("<h2 id=\"първи\">Първи</h2>");
+    expect(duplicate).toContain("<h2 id=\"втори\">Втори</h2>");
+    expect(duplicate).toContain("<h2 id=\"трети\">Трети</h2>");
+    expect(duplicate.match(/<h2[^>]*>[^<]*кафе[^<]*машина[^<]*<\/h2>/i)).toBeNull();
+
+    const differentFirst = renderArticlePage(basePost({
+      title: "Кафе",
+      content: "## Въведение\n\nx\n\n## Кафе\n\ny",
+    }), { siteUrl: SITE });
+    expect(differentFirst).toContain("<h2 id=\"въведение\">Въведение</h2>");
+    expect(differentFirst).toContain("<h2 id=\"кафе\">Кафе</h2>"); // later matching retained
+  });
+
   it("renders table of contents only when there are at least 3 h2s; h2s get ids", () => {
     const many = renderArticlePage(basePost(), { siteUrl: SITE });
     expect(many).toContain('class="article-toc"');

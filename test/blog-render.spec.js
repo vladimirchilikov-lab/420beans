@@ -21,6 +21,7 @@ describe("blog renderer — inline formatting", () => {
     expect(BlogRender.render("[xss](JaVaScRiPt:alert(1))")).not.toContain("<a ");
     expect(BlogRender.render("[xss](data:text/html;base64,PHNjcmlwdD4=)")).not.toContain("<a ");
     expect(BlogRender.render("[xss](vbscript:x)")).not.toContain("<a ");
+    expect(BlogRender.render("[xss](mailto:x@example.com)")).not.toContain("<a ");
     expect(BlogRender.render("[xss](//evil.example.com)")).not.toContain("<a ");
   });
 
@@ -152,5 +153,41 @@ describe("blog renderer — preview", () => {
     const out = BlogRender.preview(long, 50);
     expect(out.length).toBeLessThanOrEqual(55);
     expect(out.endsWith("…")).toBe(true);
+  });
+});
+
+describe("duplicate article title removal", () => {
+  it("skips a matching first heading, normalizing case, spaces and punctuation", () => {
+    const html = BlogRender.render("#  Кафе-машина!  \n\nСъдържание.", { articleTitle: "кафе машина" });
+    expect(html).not.toContain("<h2");
+    expect(html).not.toContain("Кафе-машина!");
+    expect(html).toContain("<p>Съдържание.</p>");
+
+    const punctuation = BlogRender.render("## Какво е кафето?!...\n\nтекст", { articleTitle: "Какво е кафето" });
+    expect(punctuation).not.toContain("<h2");
+    expect(punctuation).toContain("текст");
+
+    const leadingBlank = BlogRender.render("\n\n### Кафе\n\nтекст", { articleTitle: "Кафе" });
+    expect(leadingBlank).not.toContain("<h3");
+    expect(leadingBlank).not.toContain("<h2");
+  });
+
+  it("keeps a different first heading and later headings repeating the title", () => {
+    const html = BlogRender.render(
+      "## Въведение\n\nтекст\n\n## Кафе\n\nкрай",
+      { articleTitle: "Кафе" }
+    );
+    expect(html).toContain("<h2>Въведение</h2>");
+    expect(html).toContain("<h2>Кафе</h2>");
+
+    const otherFirst = BlogRender.render("## Друго\n\n## Кафе\n\nтекст", { articleTitle: "Кафе" });
+    expect(otherFirst).toContain("<h2>Друго</h2>");
+    expect(otherFirst).toContain("<h2>Кафе</h2>");
+  });
+
+  it("only removes the first block, not matching headings inside code or paragraphs", () => {
+    const code = BlogRender.render("```\n# Кафе\n```\n\n# Кафе", { articleTitle: "Кафе" });
+    expect(code).toContain("<pre><code># Кафе</code></pre>");
+    expect(code).toContain("<h2>Кафе</h2>"); // later matching heading retained
   });
 });

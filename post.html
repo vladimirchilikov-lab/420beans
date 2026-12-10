@@ -74,10 +74,10 @@ function sanitizeHtml(html){
   });
   return doc.body.innerHTML;
 }
-function renderContent(raw){
+function renderContent(raw, articleTitle){
   const s=String(raw||'');
   // Everything is escaped; Markdown only. No HTML from the API is rendered.
-  if(window.BlogRender) return window.BlogRender.render(s);
+  if(window.BlogRender) return window.BlogRender.render(s, { articleTitle: articleTitle || '' });
   return '<p>'+esc(s)+'</p>';
 }
 function setMeta(name, content, attr='name'){ let el=document.querySelector(`meta[${attr}="${name}"]`); if(!el){ el=document.createElement('meta'); el.setAttribute(attr,name); document.head.appendChild(el); } el.setAttribute('content', content||''); }
@@ -277,7 +277,7 @@ async function load(){
     if(p.updated_at||p.published_at) setMeta('article:modified_time', new Date(p.updated_at||p.published_at).toISOString(), 'property');
     setArticleJsonLd(p, canonPath, img || shareImage, locale);
     if(img){ const c=document.getElementById('cover'); c.src=img; c.alt=p.cover_alt||p.title||''; c.style.display='block'; }
-    document.getElementById('content').innerHTML=renderContent(p.content||p.excerpt||'');
+    document.getElementById('content').innerHTML=renderContent(p.content||p.excerpt||'', p.title||'');
     fillIntro(p, locale);
     buildToc(locale);
     installImageFallbacks(document.getElementById('content'));

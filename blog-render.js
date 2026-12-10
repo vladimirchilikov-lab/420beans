@@ -31,13 +31,13 @@
       .replace(/'/g, '&#39;');
   }
 
-  // Only absolute http(s)/mailto, relative (root-, path-, bare, anchor) and
-  // fragments are allowed; any explicitly named scheme (javascript:, data:,
-  // vbscript:, …) and protocol-relative //host are rejected.
+  // Only absolute http(s), relative (root-, path-, bare, anchor) and
+  // fragments are allowed; any explicitly named scheme (mailto:, javascript:,
+  // data:, vbscript:, …) and protocol-relative //host are rejected.
   function safeUrl(value) {
     var v = String(value == null ? '' : value).trim();
     if (!v) return '';
-    if (/^(https?:\/\/|mailto:)/i.test(v)) return v;
+    if (/^https?:\/\//i.test(v)) return v;
     if (v.slice(0, 2) === '//') return '';
     if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return '';
     return v;
@@ -102,12 +102,38 @@
     return 4;
   }
 
-  function render(raw) {
+  // Comparison key for duplicate heading detection:
+  // lowercase + no whitespace + no punctuation.
+  function normalizeHeading(value) {
+    var s = String(value == null ? '' : value);
+    try { s = s.normalize('NFKC'); } catch (_) {}
+    // Strip inline Markdown markers as well as ordinary punctuation.
+    s = s.replace(/[`*_~[\]]/g, '');
+    s = s.toLowerCase();
+    try { s = s.replace(/[\s\p{P}]+/gu, ''); } catch (_) { s = s.replace(/[\s.,;:!?'"“”‘’()\[\]{}—–\-_]+/g, ''); }
+    return s;
+  }
+
+  function render(raw, opts) {
     var text = String(raw == null ? '' : raw).replace(/\r\n/g, '\n').replace(/\t/g, '    ');
     var lines = text.split('\n');
     var out = [];
     var para = [];
     var listType = null;
+
+    // If the article already begins with a heading equal to its title, don't
+    // repeat it inside the body. Only the FIRST block is considered; matching
+    // headings anywhere else (and different first headings) are preserved.
+    var articleTitle = opts && opts.articleTitle ? String(opts.articleTitle) : '';
+    var titleKey = normalizeHeading(articleTitle);
+    if (titleKey) {
+      for (var leading = 0; leading < lines.length; leading++) {
+        if (!lines[leading].trim()) continue;
+        var firstHeading = RE_HEADING.exec(lines[leading]);
+        if (firstHeading && normalizeHeading(firstHeading[2]) === titleKey) lines.splice(leading, 1);
+        break;   // stop after the first meaningful block either way
+      }
+    }
 
     function flushPara() {
       if (para.length) {
@@ -259,6 +285,7 @@
     render: render,
     preview: preview,
     plainText: plainText,
+    normalizeHeading: normalizeHeading,
     looksLikeHtml: looksLikeHtml,
     escapeHtml: escapeHtml,
     safeUrl: safeUrl
