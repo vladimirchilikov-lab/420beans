@@ -588,10 +588,12 @@ function attachCursorHoverTargets(cursor, ring) {
    SCROLL REVEAL
 ───────────────────────────────────────────────────────*/
 function initReveal() {
-  const obs = new IntersectionObserver(entries => {
-    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
-  }, { threshold: 0.1 });
-  $$('.reveal').forEach(el => obs.observe(el));
+  if (!window.__revealObs) {
+    window.__revealObs = new IntersectionObserver(entries => {
+      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+    }, { threshold: 0.1 });
+  }
+  $$('.reveal').forEach(el => { if (!el.dataset.revealBound) { el.dataset.revealBound='1'; window.__revealObs.observe(el); } });
 }
 
 /* ─────────────────────────────────────────────────────
@@ -599,6 +601,8 @@ function initReveal() {
 ───────────────────────────────────────────────────────*/
 function initFilters() {
   $$('.filter-btn').forEach(btn => {
+    if (btn.dataset.filterBound === '1') return;
+    btn.dataset.filterBound = '1';
     btn.addEventListener('click', function () {
       $$('.filter-btn').forEach(b => b.classList.remove('active'));
       this.classList.add('active');
