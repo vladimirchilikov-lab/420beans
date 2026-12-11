@@ -13,6 +13,8 @@ const MOJIBAKE = [
   /\u00E2\u201A\u00AC/g, // â‚¬
   /ï»¿/g,
   /\u0393[\u00F2\u00F6\u00E5][\u00C9\u00C7\u00C6]/g, // ΓòÉ ΓöÇ ΓåÆ style mojibake
+  /\u251C./g, /\u2524/g,      // CP437/CP850 mojibake
+  /\u0393[\u00F6\u00F2\u00E5\u00F3\u00F8]/g, // Greek-gamma mojibake
   /Ð[\u0080-\u00BF]/g, /Ñ[\u0080-\u00BF]/g, // common Cyrillic mojibake
 ];
 
