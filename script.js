@@ -20,13 +20,37 @@ let FREE_SHIPPING_THRESHOLD = 35; // €35
 /* ─────────────────────────────────────────────────────
    LOAD DATA
 ───────────────────────────────────────────────────────*/
+let loadDataInFlight = false;
+
+function fetchWithTimeout(url, opts = {}, ms = 8000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  return fetch(url, { ...opts, signal: controller.signal }).finally(() => clearTimeout(timer));
+}
+
+function renderProductsError(message) {
+  const grid = document.getElementById('productGrid');
+  if (!grid) return;
+  const msg = message || 'Unable to load products.';
+  grid.innerHTML = `<div class="cart-empty" style="grid-column:1/-1"><p>${escapeHtml(msg)}</p><button type="button" class="btn-checkout" style="margin-top:12px;max-width:220px" onclick="window.retryLoadProducts && window.retryLoadProducts()">Retry</button></div>`;
+}
+
+async function retryLoadProducts() {
+  if (loadDataInFlight) return;
+  const grid = document.getElementById('productGrid');
+  if (grid) grid.innerHTML = '<p class="cart-empty" style="grid-column:1/-1">Loading products…</p>';
+  await loadData();
+}
+
 async function loadData() {
+  if (loadDataInFlight) return;
+  loadDataInFlight = true;
   try {
     const [productsRes, settingsRes, textsRes, contentRes] = await Promise.all([
-      fetch('/api/products'),
-      fetch('./_data/settings.json'),
-      fetch('./_data/texts.json'),
-      fetch('/api/content').catch(() => ({ ok: false })),
+      fetchWithTimeout('/api/products', {}, 8000).catch(() => ({ ok: false })),
+      fetchWithTimeout('./_data/settings.json', {}, 5000).catch(() => ({ ok: false })),
+      fetchWithTimeout('./_data/texts.json', {}, 5000).catch(() => ({ ok: false })),
+      fetchWithTimeout('/api/content', {}, 5000).catch(() => ({ ok: false })),
     ]);
 
     // Texts: _data/texts.json first, then admin overrides from the database
@@ -60,11 +84,19 @@ async function loadData() {
 
     if (!apiResponded) {
       // API unavailable: try the static products.json, then the built-in catalog.
+      // products.json is authored in euros; the rest of the frontend works in
+      // cents, exactly like /api/products does when it serves the same file.
       try {
-        const staticRes = await fetch('./products.json');
+        const staticRes = await fetchWithTimeout('./products.json', {}, 5000);
         if (staticRes.ok) {
           const staticData = await staticRes.json();
-          products = Array.isArray(staticData) ? staticData : (staticData.products || []);
+          const staticList = Array.isArray(staticData) ? staticData : (staticData.products || []);
+          products = staticList.map(p => ({
+            ...p,
+            price: Math.round(Number(p.price || 0) * 100),
+            price_500: p.price_500 != null ? Math.round(Number(p.price_500) * 100) : undefined,
+            price_1000: p.price_1000 != null ? Math.round(Number(p.price_1000) * 100) : undefined,
+          }));
           productSource = 'static';
         }
       } catch (_) { products = null; }
@@ -96,6 +128,7 @@ async function loadData() {
       // Populate marquee from real products (used if settings.marquee not set)
       window._productsForMarquee = products;
       window._productSource = productSource;
+      notifyProductsLoaded();
     } else if (products !== null && products !== undefined) {
       // Products array exists but is not a valid array (e.g., API returned {products: [...]} format
       // or other edge case). Try to extract products from wrapper format.
@@ -134,50 +167,13 @@ async function loadData() {
         });
         renderProducts(products);
         window._productSource = productSource || 'api';
+        notifyProductsLoaded();
       } else {
-        // No extractable products - use fallback catalog
-        useFallbackCatalog();
-        // Build products array from CATALOG for rendering (fallback catalog format differs from API format)
-        const fallbackProducts = [];
-        Object.entries(CATALOG).forEach(([id, product]) => {
-          fallbackProducts.push({
-            id: id,
-            category: product.category || 'filter',
-            badge: product.badge || '',
-            image: product.image || '',
-            price: product.price || 0,
-            price_500: product.price_500 != null ? product.price_500 : product.price * 2,
-            price_1000: product.price_1000 != null ? product.price_1000 : product.price * 4,
-            roast: product.roast || 0,
-            stripeLink: product.stripeLink || '',
-            en: { name: product.en || '', region: product.category || '', notes: product.description || '', process: '' },
-            bg: { name: product.bg || '', region: product.category || '', notes: product.description || '', process: '' }
-          });
-        });
-        renderProducts(fallbackProducts);
-        window._productSource = 'fallback-catalog';
+        // No extractable products - do not show stale/fake sample catalog
+        renderCatalogUnavailable();
       }
     } else {
-      useFallbackCatalog();
-      // Build products array from CATALOG for rendering (fallback catalog format differs from API format)
-      const fallbackProducts = [];
-      Object.entries(CATALOG).forEach(([id, product]) => {
-        fallbackProducts.push({
-          id: id,
-          category: product.category || 'filter',
-          badge: product.badge || '',
-          image: product.image || '',
-          price: product.price || 0,
-          price_500: product.price_500 != null ? product.price_500 : product.price * 2,
-          price_1000: product.price_1000 != null ? product.price_1000 : product.price * 4,
-          roast: product.roast || 0,
-          stripeLink: product.stripeLink || '',
-          en: { name: product.en || '', region: product.category || '', notes: product.description || '', process: '' },
-          bg: { name: product.bg || '', region: product.category || '', notes: product.description || '', process: '' }
-        });
-      });
-      renderProducts(fallbackProducts);
-      window._productSource = 'fallback-catalog';
+      renderCatalogUnavailable();
     }
 
     // Settings: _data/settings.json first, admin settings from the database on top
@@ -192,8 +188,10 @@ async function loadData() {
     applySiteSettings(settings);
 
   } catch (err) {
-    console.warn('Data load error, using fallback:', err.message);
-    try { useFallbackCatalog(); renderFallbackCatalog(); } catch (_) { /* keep loader state visible via fallback renderer */ }
+    console.warn('Data load error:', err.message);
+    try { renderCatalogUnavailable(); } catch (_) { renderProductsError('Unable to load products. Please retry.'); }
+  } finally {
+    loadDataInFlight = false;
   }
 }
 
@@ -320,7 +318,7 @@ function renderProducts(products) {
     <article class="product-card ${isMerch ? 'product-card-merch' : ''} reveal ${delay}"
              data-category="${escapeAttr(p.category || 'filter')}"
              data-product-id="${pid}"
-             onclick="addToCart('${pid}')">
+             onclick="window.location.href='product.html?id=${encodeURIComponent(pid)}'">
       ${visual}
       ${badge}
       <div class="product-info">
@@ -334,28 +332,45 @@ function renderProducts(products) {
           <span class="product-price" id="price-${pid}">€${price250.toFixed(2)}</span>
           <button class="product-add"
                   onclick="event.stopPropagation(); addToCart('${pid}')"
-                  aria-label="Add to cart">+</button>
+                  aria-label="${escapeAttr(t('shop.addToCart'))}"
+                  data-i18n-aria-label="shop.addToCart">+</button>
         </div>
       </div>
     </article>`;
   }).join('');
 
+  applyTranslations();
   initReveal();
   initFilters();
   initRoastBars();
   initCursor();
   applyProductLanguage();
+  // Schema.org Product JSON-LD for the listed products (real API data only).
+  injectProductsJsonLd(products);
   } catch (err) {
     console.error('renderProducts failed:', err);
-    grid.innerHTML = '<p class="cart-empty" style="grid-column:1/-1">Unable to load products. Please refresh.</p>';
+    renderProductsError('Unable to load products. Please retry.');
   }
 }
+
+/* ─────────────────────────────────────────────────────
+   PRODUCT JSON-LD (schema.org) — real API data only
+───────────────────────────────────────────────────────*/
+function injectProductsJsonLd(products) {
+  if (!window.ProductLD) return;
+  window.ProductLD.inject('products-jsonld', products || [], { origin: location.origin, locale: lang === 'en' ? 'en' : 'bg' });
+}
+function reinjectProductsJsonLdFromCatalog() {
+  const list = Object.keys(CATALOG).map(id => Object.assign({ id }, CATALOG[id]));
+  injectProductsJsonLd(list);
+}
+try { window.addEventListener('lang:changed', reinjectProductsJsonLdFromCatalog); } catch (_) {}
 
 /* ─────────────────────────────────────────────────────
    WEIGHT SELECTOR
 ───────────────────────────────────────────────────────*/
 // Пази избраното тегло и цена за всеки продукт
-const selectedWeight = {}; // { productId: { weight: 250, price: 1200 } }
+const selectedWeight = (window.selectedWeight = window.selectedWeight || {}); // { productId: { weight: 250, price: 1200 } }
 
 function selectWeight(btn, productId) {
   // Деактивирай останалите бутони в същия selector
@@ -394,39 +409,79 @@ function applyProductLanguage() {
 }
 
 /* ─────────────────────────────────────────────────────
-   FALLBACK CATALOG
+   CATALOG UNAVAILABLE (no stale/fake products)
 ───────────────────────────────────────────────────────*/
-function useFallbackCatalog() {
-  CATALOG = {
-    p1: { en:'Jimma Makhore', bg:'Джима Махоре', price:1400, price_500:2800, price_1000:5600, color:'linear-gradient(170deg,#C8A97A,#A07845)', stripeLink:'', image:'', category:'filter', roast:50, _en:{name:'Jimma Makhore',region:'Ethiopia',notes:'',process:''}, _bg:{name:'Джима Махоре',region:'Етиопия',notes:'',process:''} },
-    p2: { en:'Huila Nocturne', bg:'Уила Ноктюрн', price:1600, price_500:3200, price_1000:6400, color:'linear-gradient(170deg,#E8E0F0,#B8A8D0)', stripeLink:'', image:'', category:'espresso', roast:60, _en:{name:'Huila Nocturne',region:'Colombia',notes:'',process:''}, _bg:{name:'Уила Ноктюрн',region:'Колумбия',notes:'',process:''} },
-  };
+function clearCatalogForSafety() {
+  CATALOG = {};
+  window._productSource = 'unavailable';
+  window.CATALOG = CATALOG;
 }
 
-function renderFallbackCatalog() {
-  const fallbackProducts = Object.entries(CATALOG).map(([id, product]) => ({
-    id,
-    category: product.category || 'filter',
-    badge: product.badge || '',
-    image: product.image || '',
-    price: product.price || 0,
-    price_500: product.price_500 != null ? product.price_500 : (product.price || 0) * 2,
-    price_1000: product.price_1000 != null ? product.price_1000 : (product.price || 0) * 4,
-    roast: product.roast || 0,
-    stripeLink: product.stripeLink || '',
-    en: product._en || { name: product.en || '', region: '', notes: '', process: '' },
-    bg: product._bg || { name: product.bg || '', region: '', notes: '', process: '' }
-  }));
-  window._productSource = 'fallback-catalog';
-  renderProducts(fallbackProducts);
+function notifyProductsLoaded() {
+  window.CATALOG = CATALOG;
+  try { window.dispatchEvent(new CustomEvent('products:loaded', { detail: { source: window._productSource || 'unknown' } })); } catch (_) {}
+}
+
+function renderCatalogUnavailable() {
+  clearCatalogForSafety();
+  renderProductsError(lang === 'bg'
+    ? 'Продуктите не могат да бъдат заредени в момента. Моля, опитайте отново.'
+    : 'Products cannot be loaded right now. Please try again.');
+  notifyProductsLoaded();
 }
 
 
 /* ─────────────────────────────────────────────────────
    STATE
 ───────────────────────────────────────────────────────*/
-let lang = localStorage.getItem('lang') || 'bg';
+let lang = (function () {
+  try { return localStorage.getItem('lang') || 'bg'; } catch (_) { return 'bg'; }
+})();
 let cart = [];
+let checkoutInFlight = false;
+const CART_KEY = '420beans_cart';
+
+function saveCart() {
+  try { localStorage.setItem(CART_KEY, JSON.stringify(cart)); } catch (_) {}
+}
+
+function normalizeCart(raw) {
+  if (typeof window !== 'undefined' && window.CartUtils && typeof window.CartUtils.normalizeCartItems === 'function') {
+    return window.CartUtils.normalizeCartItems(raw, typeof CATALOG !== 'undefined' ? CATALOG : null);
+  }
+  if (!Array.isArray(raw)) return [];
+  const allowedWeights = new Set([250, 500, 1000]);
+  const out = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = safeId(item.id);
+    if (!id) continue;
+    const weight = Number(item.weight);
+    if (!allowedWeights.has(weight)) continue;
+    const qty = Math.min(20, Math.max(1, Math.round(Number(item.qty))));
+    if (!Number.isFinite(qty)) continue;
+    let price = Math.round(Number(item.price));
+    if (!Number.isFinite(price) || price < 0 || price > 10000000) price = 0;
+    const p = typeof CATALOG !== 'undefined' ? CATALOG[id] : null;
+    if (p) {
+      const catalogPrice = weight === 1000 ? p.price1000 : weight === 500 ? p.price500 : p.price;
+      if (Number.isFinite(catalogPrice) && catalogPrice >= 0) price = catalogPrice;
+    }
+    const existing = out.find(i => i.id === id && i.weight === weight);
+    if (existing) existing.qty = Math.min(20, existing.qty + qty);
+    else out.push({ id, qty, weight, price });
+  }
+  return out.slice(0, 50);
+}
+
+function loadCart() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(CART_KEY) || '[]');
+    cart = normalizeCart(raw);
+  } catch (_) {
+    cart = [];
+  }
+}
 
 /* ─────────────────────────────────────────────────────
    HELPERS
@@ -447,7 +502,7 @@ function applyTranslations() {
 
 function setLang(l) {
   lang = l;
-  localStorage.setItem('lang', l);
+  try { localStorage.setItem('lang', l); } catch (_) {}
   $('#btnBG').classList.toggle('active', l === 'bg');
   $('#btnEN').classList.toggle('active', l === 'en');
   document.documentElement.lang = l;
@@ -455,6 +510,7 @@ function setLang(l) {
   applyProductLanguage();
   updateCartUI();
   resetChat();
+  try { window.dispatchEvent(new CustomEvent('lang:changed', { detail: { lang: l } })); } catch (_) {}
 }
 
 /* ─────────────────────────────────────────────────────
@@ -532,10 +588,12 @@ function attachCursorHoverTargets(cursor, ring) {
    SCROLL REVEAL
 ───────────────────────────────────────────────────────*/
 function initReveal() {
-  const obs = new IntersectionObserver(entries => {
-    entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
-  }, { threshold: 0.1 });
-  $$('.reveal').forEach(el => obs.observe(el));
+  if (!window.__revealObs) {
+    window.__revealObs = new IntersectionObserver(entries => {
+      entries.forEach(e => { if (e.isIntersecting) e.target.classList.add('visible'); });
+    }, { threshold: 0.1 });
+  }
+  $$('.reveal').forEach(el => { if (!el.dataset.revealBound) { el.dataset.revealBound='1'; window.__revealObs.observe(el); } });
 }
 
 /* ─────────────────────────────────────────────────────
@@ -543,6 +601,8 @@ function initReveal() {
 ───────────────────────────────────────────────────────*/
 function initFilters() {
   $$('.filter-btn').forEach(btn => {
+    if (btn.dataset.filterBound === '1') return;
+    btn.dataset.filterBound = '1';
     btn.addEventListener('click', function () {
       $$('.filter-btn').forEach(b => b.classList.remove('active'));
       this.classList.add('active');
@@ -583,11 +643,15 @@ function hideError() { $('#errorBanner')?.classList.remove('show'); }
    CART
 ───────────────────────────────────────────────────────*/
 function addToCart(id) {
-  const sel = getSelectedWeight(id);
-  // Търси вече добавен продукт със същото тегло
-  const item = cart.find(i => i.id === id && i.weight === sel.weight);
-  if (item) item.qty++;
-  else cart.push({ id, qty: 1, weight: sel.weight, price: sel.price });
+  const pid = safeId(id);
+  if (!pid) return;
+  if (typeof CATALOG !== 'undefined' && Object.keys(CATALOG).length > 0 && !CATALOG[pid]) return;
+  const sel = getSelectedWeight(pid);
+  const weight = [250, 500, 1000].includes(Number(sel.weight)) ? Number(sel.weight) : 250;
+  const price = Number.isFinite(Number(sel.price)) ? Math.round(Number(sel.price)) : 0;
+  const item = cart.find(i => i.id === pid && i.weight === weight);
+  if (item) item.qty = Math.min(20, item.qty + 1);
+  else cart.push({ id: pid, qty: 1, weight, price });
 
   updateCartUI();
   showToast(t('cart.added'));
@@ -601,10 +665,12 @@ function addToCart(id) {
 }
 
 function changeQty(id, weight, delta) {
-  const item = cart.find(i => i.id === id && i.weight === weight);
+  const pid = safeId(id);
+  const w = Number(weight);
+  const item = cart.find(i => i.id === pid && i.weight === w);
   if (!item) return;
-  item.qty += delta;
-  if (item.qty <= 0) cart = cart.filter(i => !(i.id === id && i.weight === weight));
+  item.qty = Math.min(20, Math.max(0, (Number(item.qty) || 0) + Number(delta)));
+  if (item.qty <= 0) cart = cart.filter(i => !(i.id === pid && i.weight === w));
   updateCartUI();
 }
 
@@ -627,11 +693,25 @@ function updateCartUI() {
     const [l1, l2 = ''] = t('cart.empty').split('\n');
     body.innerHTML = `<div class="cart-empty">${l1}<br>${l2}</div>`;
     if (footer) footer.style.display = 'none';
+    saveCart();
     updateShippingBanner();
     return;
   }
 
   if (footer) footer.style.display = 'block';
+
+  if (typeof CATALOG !== 'undefined' && Object.keys(CATALOG).length > 0) {
+    const before = cart.length;
+    cart = cart.filter(i => CATALOG[safeId(i.id)]);
+    if (cart.length !== before) saveCart();
+    if (!cart.length) {
+      const [l1, l2 = ''] = t('cart.empty').split('\n');
+      body.innerHTML = `<div class="cart-empty">${l1}<br>${l2}</div>`;
+      if (footer) footer.style.display = 'none';
+      updateShippingBanner();
+      return;
+    }
+  }
 
   body.innerHTML = cart.map(item => {
     const p    = CATALOG[item.id];
@@ -645,14 +725,17 @@ function updateCartUI() {
       ? `<img src="${escapeAttr(imgUrl)}" alt="${escapeAttr(name)}" class="cart-item-visual" style="object-fit:cover">`
       : `<div class="cart-item-visual" style="background:${escapeAttr(color)}"></div>`;
     const weight = Number(item.weight) || 250;
-    const qty = Number(item.qty) || 1;
+    const qty = Math.min(20, Math.max(1, Number(item.qty) || 1));
+    const catalogPrice = weight === 1000 ? p.price1000 : weight === 500 ? p.price500 : p.price;
+    const displayPrice = Number.isFinite(catalogPrice) ? catalogPrice : item.price;
+    item.price = displayPrice; // keep in sync with catalog for persistence
     const weightLabel = weight === 1000 ? '1кг' : `${weight}г`;
     return `
       <div class="cart-item">
         ${img}
         <div class="cart-item-info">
           <div class="cart-item-name">${escapeHtml(name)} <span style="opacity:0.5;font-size:11px">${weightLabel}</span></div>
-          <div class="cart-item-price">€${(item.price / 100).toFixed(2)}</div>
+          <div class="cart-item-price">€${(displayPrice / 100).toFixed(2)}</div>
           <div class="qty-controls">
             <button class="qty-btn" onclick="changeQty('${id}', ${weight}, -1)">−</button>
             <span class="qty-num">${qty}</span>
@@ -666,6 +749,8 @@ function updateCartUI() {
   const total = cart.reduce((a, i) => a + (i.price / 100) * i.qty, 0);
   const totalEl = $('#cartTotal');
   if (totalEl) totalEl.textContent = '€' + total.toFixed(2);
+
+  saveCart();
 
   const titleEl = $('.cart-title');
   if (titleEl) titleEl.textContent = t('cart.title');
@@ -683,8 +768,30 @@ function closeCart() { $('#cartDrawer')?.classList.remove('open'); $('#overlay')
 /* ─────────────────────────────────────────────────────
    STRIPE CHECKOUT
 ───────────────────────────────────────────────────────*/
+function getCheckoutAttemptId() {
+  const key = '420beans_checkout_attempt';
+  try {
+    const existing = sessionStorage.getItem(key);
+    if (existing && /^[A-Za-z0-9_-]{8,128}$/.test(existing)) return existing;
+    const id = (crypto.randomUUID ? crypto.randomUUID() : ('chk_' + Date.now() + '_' + Math.random().toString(16).slice(2))).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+    sessionStorage.setItem(key, id);
+    return id;
+  } catch (_) {
+    return ('chk_' + Date.now() + '_' + Math.random().toString(16).slice(2)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64);
+  }
+}
+function clearCheckoutAttemptId() {
+  try { sessionStorage.removeItem('420beans_checkout_attempt'); } catch (_) {}
+}
+
 async function startCheckout() {
+  if (checkoutInFlight) return;
   if (!cart.length) return;
+  cart = normalizeCart(cart);
+  saveCart();
+  if (!cart.length) { updateCartUI(); return; }
+
+  checkoutInFlight = true;
   const btn = $('#checkoutBtn');
   if (btn) btn.disabled = true;
   const loader    = $('#checkoutLoader');
@@ -693,26 +800,34 @@ async function startCheckout() {
   loader?.classList.add('active');
   closeCart();
 
+  const checkoutAttemptId = getCheckoutAttemptId();
   try {
+    const items = cart.map(i => ({ id: i.id, quantity: Math.min(20, Math.max(1, Math.round(Number(i.qty) || 1))), weight: Number(i.weight) }));
     const res = await fetch('/api/checkout', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        items: cart.map(i => ({ id: i.id, quantity: i.qty, weight: i.weight })),
-      }),
+      body: JSON.stringify({ items, checkoutAttemptId }),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Server error');
+      const e = new Error(err.error || 'Server error');
+      e.status = res.status;
+      throw e;
     }
     const { url } = await res.json();
     if (!url) throw new Error('No checkout URL');
+    clearCheckoutAttemptId(); // session created; next purchase is a new intentional attempt
     window.location.href = url;
   } catch (err) {
+    const status = err && err.status;
+    // 4xx validation/client errors: clear attempt so user can fix and start fresh.
+    if (status && status >= 400 && status < 500) clearCheckoutAttemptId();
+    // network/5xx/timeout: keep attempt id for retry of same operation
     loader?.classList.remove('active');
     if (btn) btn.disabled = false;
+    checkoutInFlight = false;
     showError(t('checkout.error'));
-    console.error('Checkout error:', err);
+    console.error('Checkout error:', err && err.message ? err.message : 'checkout failed');
   }
 }
 
@@ -897,7 +1012,8 @@ function initChat() {
    INIT
 ───────────────────────────────────────────────────────*/
 document.addEventListener('DOMContentLoaded', async () => {
-  // Apply language early (saved preference wins, default bg) to reduce flicker.
+  // Load cart before language/UI init to avoid overwriting persisted cart with empty state.
+  try { loadCart(); } catch (e) { console.warn('Cart load failed:', e); cart = []; }
   try { setLang(lang); } catch (e) { console.warn('Language init failed:', e); }
 
   // Independent UI subsystems — failures must not block each other.
@@ -913,10 +1029,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadData();
   } catch (e) {
     console.warn('loadData failed:', e);
-    try { useFallbackCatalog(); renderFallbackCatalog(); } catch (_) {}
+    try { renderCatalogUnavailable(); } catch (_) {}
   }
 
   // Re-apply dynamic product text/cart after data load.
+  try { cart = normalizeCart(cart); } catch (e) { console.warn('Cart normalize failed:', e); }
   try { applyProductLanguage(); } catch (e) { console.warn('Product language apply failed:', e); }
   try { updateCartUI(); } catch (e) { console.warn('Cart UI update failed:', e); }
 });
@@ -930,6 +1047,7 @@ window.openCart       = openCart;
 window.closeCart      = closeCart;
 window.startCheckout  = startCheckout;
 window.handleSubscribe = handleSubscribe;
+window.retryLoadProducts = retryLoadProducts;
 window.hideError      = hideError;
 window.selectWeight   = selectWeight;
 window.toggleChat     = toggleChat;

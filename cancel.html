@@ -1,11 +1,23 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-seo-path="/cancel.html">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Payment Cancelled — 420 Beans</title>
-<meta name="description" content="Your payment was cancelled. Return to the shop anytime.">
+<script src="./seo.js"></script>
+<title>Плащането е отказано — 420 Beans</title>
+<meta name="description" content="Плащането беше отказано. Върнете се в магазина, когато сте готови.">
 <meta name="robots" content="noindex, nofollow">
+<link rel="canonical" href="https://420beans.vercel.app/cancel.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="420 Beans">
+<meta property="og:title" content="Плащането е отказано — 420 Beans">
+<meta property="og:description" content="Плащането беше отказано. Върнете се в магазина, когато сте готови.">
+<meta property="og:url" content="https://420beans.vercel.app/cancel.html">
+<meta property="og:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Плащането е отказано — 420 Beans">
+<meta name="twitter:description" content="Плащането беше отказано. Върнете се в магазина, когато сте готови.">
+<meta name="twitter:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;0,900;1,400;1,700&family=DM+Mono:wght@300;400&display=swap">
@@ -22,8 +34,8 @@
   <a href="./" class="nav-logo">420 <span>Beans</span></a>
   <div class="nav-right">
     <div class="lang-switcher">
-      <button class="lang-btn" id="btnBG" onclick="switchLang('bg')">БГ</button>
-      <button class="lang-btn active" id="btnEN" onclick="switchLang('en')">EN</button>
+      <button class="lang-btn active" id="btnBG" onclick="switchLang('bg')">БГ</button>
+      <button class="lang-btn" id="btnEN" onclick="switchLang('en')">EN</button>
     </div>
   </div>
 </nav>
@@ -44,7 +56,7 @@
 </main>
 
 <footer class="page-footer">
-  <p>© 2024 420 Beans. All rights reserved.</p>
+  <p id="footer-copy">© 2026 420 Beans. All rights reserved.</p>
 </footer>
 
 <script>
@@ -56,6 +68,7 @@
       desc:    "Your payment was cancelled. Your cart items are still waiting for you — head back whenever you're ready.",
       shop:    'Back to Shop',
       home:    '← Home',
+      footer:  '© 2026 420 Beans. All rights reserved.',
     },
     bg: {
       title:   'Плащането е отказано — 420 Beans',
@@ -64,10 +77,11 @@
       desc:    'Плащането беше отказано. Продуктите в количката ви все още ви чакат — върнете се когато сте готови.',
       shop:    'Обратно в магазина',
       home:    '← Начало',
+      footer:  '© 2026 420 Beans. Всички права запазени.',
     },
   };
 
-  let currentLang = navigator.language?.startsWith('bg') ? 'bg' : 'en';
+  let currentLang = 'bg';
 
   function applyLang(l) {
     const tr = translations[l] || translations.en;
@@ -77,6 +91,7 @@
     document.getElementById('desc').textContent     = tr.desc;
     document.getElementById('shopBtn').textContent  = tr.shop;
     document.getElementById('homeBtn').textContent  = tr.home;
+    var fc=document.getElementById('footer-copy'); if(fc) fc.textContent = tr.footer;
     document.getElementById('btnBG').classList.toggle('active', l === 'bg');
     document.getElementById('btnEN').classList.toggle('active', l === 'en');
     document.documentElement.lang = l;

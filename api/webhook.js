@@ -15,8 +15,34 @@ async function getRawBody(req) {
   });
 }
 
+function parseItems(metadata) {
+  try {
+    const raw = JSON.parse(metadata?.items || '[]');
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter(i => i && typeof i === 'object')
+      .map(i => ({
+        id: String(i.id || '').slice(0, 100),
+        quantity: Math.max(1, Math.min(20, parseInt(i.quantity, 10) || 1)),
+        weight: [250, 500, 1000].includes(Number(i.weight)) ? Number(i.weight) : 250,
+      }))
+      .filter(i => i.id);
+  } catch (_) {
+    return [];
+  }
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).end();
+
+  if (!process.env.STRIPE_SECRET_KEY || !process.env.STRIPE_WEBHOOK_SECRET) {
+    console.error('Webhook misconfigured: missing Stripe env');
+    return res.status(500).json({ error: 'Webhook not configured' });
+  }
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {
+    console.error('Webhook misconfigured: missing Supabase env');
+    return res.status(500).json({ error: 'Webhook not configured' });
+  }
 
   const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
   const supabase = createClient(
@@ -42,29 +68,47 @@ module.exports = async (req, res) => {
   if (event.type === 'checkout.session.completed') {
     const session = event.data.object;
     try {
-      // Check for duplicate
-      const { data: existing } = await supabase
+      // Idempotency: check for duplicate, and also tolerate unique constraint race.
+      const { data: existing, error: lookupError } = await supabase
         .from('orders')
         .select('id')
         .eq('stripe_session_id', session.id)
-        .single();
+        .maybeSingle();
+
+      if (lookupError) throw lookupError;
 
       if (!existing) {
         const { error } = await supabase
           .from('orders')
           .insert([{
             stripe_session_id: session.id,
-            customer_email: session.customer_details?.email || 'unknown',
+            customer_email: session.customer_details?.email || session.customer_email || 'unknown',
             total: session.amount_total,
             status: 'paid',
-            items: JSON.parse(session.metadata?.items || '[]'),
+            items: parseItems(session.metadata),
           }]);
-        if (error) throw error;
-        console.log(`✅ Order saved — €${(session.amount_total/100).toFixed(2)}`);
+
+        if (error) {
+          // Unique violation means another delivery already inserted - idempotent OK.
+          if (error.code === '23505') {
+            console.log(`Webhook duplicate ignored for session ${session.id}`);
+          } else {
+            throw error;
+          }
+        } else {
+          console.log(`Order saved for session ${session.id}`);
+        }
       }
     } catch (err) {
-      console.error('Order save error:', err.message);
+      console.error('Order save error:', err && err.message ? err.message : err);
+      // Return 500 so Stripe retries; idempotency guards against duplicates.
+      return res.status(500).json({ error: 'Order persistence failed' });
     }
+  } else if (event.type === 'checkout.session.expired') {
+    // No order is created before payment in current flow; acknowledge safely.
+    console.log(`Checkout session expired: ${event.data?.object?.id || 'unknown'}`);
+  } else if (event.type === 'checkout.session.async_payment_failed') {
+    console.log(`Async payment failed: ${event.data?.object?.id || 'unknown'}`);
   }
 
   return res.status(200).json({ received: true });

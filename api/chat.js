@@ -1,6 +1,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const { rateLimit } = require('../lib/rate-limit');
 const { toLatin } = require('../lib/translit');
+const { getSiteUrl } = require('../lib/site-url');
 
 const GEMINI_MODEL = 'gemini-3.8-flash';
 
@@ -114,7 +115,7 @@ async function requestCompletion(url, apiKey, payload) {
       headers: {
         Authorization: 'Bearer ' + apiKey,
         'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://420beans.vercel.app',
+        'HTTP-Referer': getSiteUrl(),
         'X-Title': '420 Beans chat'
       },
       body: JSON.stringify(payload)

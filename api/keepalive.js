@@ -1,10 +1,27 @@
 const { createClient } = require('@supabase/supabase-js');
+const { rateLimit } = require('../lib/rate-limit');
 
 module.exports = async (req, res) => {
   // Мониторинг услугите (UptimeRobot и др.) често проверяват с HEAD.
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.setHeader('Allow', 'GET, HEAD');
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const rl = rateLimit(req, { limit: 10, windowMs: 60 * 1000 });
+  if (!rl.allowed) {
+    res.setHeader('Retry-After', String(rl.retryAfterSec || 60));
+    return res.status(429).json({ error: 'Too many requests' });
+  }
+
+  // Optional shared secret: when configured, require it to prevent unauthenticated
+  // service-role DB probes. Backward-compatible when not configured.
+  const requiredSecret = process.env.KEEPALIVE_SECRET || '';
+  if (requiredSecret) {
+    const provided = req.headers['x-keepalive-token'] || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!provided || provided !== requiredSecret) {
+      return res.status(401).json({ error: 'Unauthorized' });
+    }
   }
 
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) {

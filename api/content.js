@@ -6,6 +6,7 @@ const { createClient } = require('@supabase/supabase-js');
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=60');
 
   if (req.method === 'OPTIONS') return res.status(200).end();

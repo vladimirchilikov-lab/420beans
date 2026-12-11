@@ -1,19 +1,26 @@
 <!DOCTYPE html>
-<html lang="bg">
+<html lang="bg" data-seo-path="/">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="./seo.js"></script>
 
 <!-- SEO -->
-<title>420 Beans — Specialty Coffee | Специално Кафе</title>
-<meta name="description" content="420 Beans — specialty coffee with verified farm-to-cup traceability. Light, medium and dark roasts delivered fresh. Специално кафе с проследим произход. Доставено прясно.">
+<title>420 Beans — Специално кафе | Specialty Coffee</title>
+<meta name="description" content="420 Beans — специално кафе с проследим произход от фермата до чашата. Светло, средно и тъмно изпечени кафета, доставени прясно.">
 <meta name="keywords" content="specialty coffee, coffee Bulgaria, 420 beans, single origin, специално кафе, кафе България">
-<meta property="og:title" content="420 Beans — Specialty Coffee">
-<meta property="og:description" content="Carefully selected high-quality coffee focused on flavour profile and traceable single-farm origin.">
+<meta property="og:title" content="420 Beans — Специално кафе">
+<meta property="og:description" content="Внимателно подбрано кафе с ясен вкусов профил и проследим произход от конкретна ферма.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://420beans.vercel.app/">
 <meta property="og:locale" content="bg_BG">
 <meta property="og:locale:alternate" content="en_US">
+<meta property="og:site_name" content="420 Beans">
+<meta property="og:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
+<meta property="og:image:alt" content="Кафе ферма Ла Есперанса, Уила, Колумбия">
+<meta name="twitter:title" content="420 Beans — Специално кафе">
+<meta name="twitter:description" content="Специално кафе с проследим произход от фермата до чашата.">
+<meta name="twitter:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="canonical" href="https://420beans.vercel.app/">
 <script type="application/ld+json">
@@ -35,6 +42,7 @@
 
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cg stroke='%23C8A97A' stroke-width='4' stroke-linecap='round'%3E%3Cline x1='50' y1='6' x2='50' y2='16'/%3E%3Cline x1='32' y1='10' x2='36' y2='19'/%3E%3Cline x1='68' y1='10' x2='64' y2='19'/%3E%3Cline x1='18' y1='20' x2='25' y2='27'/%3E%3Cline x1='82' y1='20' x2='75' y2='27'/%3E%3Cline x1='10' y1='36' x2='19' y2='40'/%3E%3Cline x1='90' y1='36' x2='81' y2='40'/%3E%3C/g%3E%3Cellipse cx='50' cy='62' rx='18' ry='24' fill='%23C8A97A'/%3E%3Cpath d='M50 40 Q42 50 50 62 Q58 74 50 84' stroke='%23F5F0E8' stroke-width='3' fill='none'/%3E%3C/svg%3E">
 
+<script type="application/ld+json" id="products-jsonld"></script>
 <script src="https://js.stripe.com/v3/" defer></script>
 
 <link rel="stylesheet" href="./style.css">
@@ -101,12 +109,12 @@
     420 <span>Beans</span>
   </div>
   <div class="loader-spinner"></div>
-  <p class="loader-text" id="loaderText">Redirecting to payment...</p>
+  <p class="loader-text" id="loaderText">Пренасочване към плащане...</p>
 </div>
 
 <div class="error-banner" id="errorBanner">
-  <span id="errorMsg">Payment error. Please try again.</span>
-  <button class="error-close" onclick="hideError()">├ù</button>
+  <span id="errorMsg">Грешка при плащане. Опитайте отново.</span>
+  <button class="error-close" onclick="hideError()">×</button>
 </div>
 
 <div class="cursor" id="cursor"></div>
@@ -119,10 +127,10 @@
 <div class="cart-drawer" id="cartDrawer">
   <div class="cart-header">
     <div class="cart-title" data-i18n="cart.title">Your Cart</div>
-    <button class="cart-close" onclick="closeCart()">├ù</button>
+    <button class="cart-close" onclick="closeCart()">×</button>
   </div>
   <div class="cart-body" id="cartBody">
-    <div class="cart-empty">Your cart is empty.<br>Discover our collection below.</div>
+    <div class="cart-empty">Количката е празна.<br>Разгледайте колекцията ни по-долу.</div>
   </div>
   <div class="cart-footer" id="cartFooter" style="display:none">
     <div class="cart-total">
@@ -151,7 +159,7 @@
         <div class="chat-subtitle" data-i18n="chat.subtitle">Ask me anything about coffee</div>
       </div>
     </div>
-    <button class="chat-close" onclick="closeChat()" aria-label="Close chat" data-i18n-aria-label="chat.close">├ù</button>
+    <button class="chat-close" onclick="closeChat()" aria-label="Close chat" data-i18n-aria-label="chat.close">×</button>
   </div>
   <div class="chat-body" id="chatBody"></div>
   <div class="chat-input-row">
@@ -188,11 +196,12 @@
     <li><a href="#process"   data-i18n="nav.process">Process</a></li>
     <li><a href="#subscribe" data-i18n="nav.subscribe">Subscribe</a></li>
     <li><a href="#about"     data-i18n="nav.about">About</a></li>
+    <li><a href="blog.html"  data-i18n="nav.blog">Blog</a></li>
   </ul>
   <div class="nav-right">
     <div class="lang-switcher">
-      <button class="lang-btn"        id="btnBG" onclick="setLang('bg')">БГ</button>
-      <button class="lang-btn active" id="btnEN" onclick="setLang('en')">EN</button>
+      <button class="lang-btn active" id="btnBG" onclick="setLang('bg')">БГ</button>
+      <button class="lang-btn"        id="btnEN" onclick="setLang('en')">EN</button>
     </div>
     <span class="nav-cart" onclick="openCart()">
       <span data-i18n="nav.cart">Cart</span>&thinsp;(<span id="cartCount">0</span>)
@@ -201,6 +210,7 @@
   </div>
 </nav>
 
+<main>
 <section class="hero">
   <div class="hero-left">
     <p class="hero-eyebrow" data-i18n="hero.eyebrow">Specialty Coffee — Est. 2024</p>
@@ -408,6 +418,7 @@
     </div>
   </div>
 </section>
+</main>
 
 <footer>
   <div class="footer-top">
@@ -454,15 +465,17 @@
     <div>
       <p class="footer-col-title" data-i18n="footer.col3">Info</p>
       <ul class="footer-links">
-        <li><a href="mailto:hello@420beans.com" data-i18n="footer.contact">Contact</a></li>
-        <li><a href="#" data-i18n="footer.shipping">Shipping Policy</a></li>
-        <li><a href="#" data-i18n="footer.returns">Returns</a></li>
-        <li><a href="#" data-i18n="footer.privacy">Privacy Policy</a></li>
+        <li><a href="contact.html" data-i18n="footer.contact">Contact</a></li>
+        <li><a href="shipping.html" data-i18n="footer.shipping">Shipping Policy</a></li>
+        <li><a href="returns.html" data-i18n="footer.returns">Returns</a></li>
+        <li><a href="privacy.html" data-i18n="footer.privacy">Privacy Policy</a></li>
+        <li><a href="terms.html">Terms</a></li>
+        <li><a href="blog.html">Blog</a></li>
       </ul>
     </div>
   </div>
   <div class="footer-bottom">
-    <p class="footer-copy" data-i18n="footer.copy">┬⌐ 2024 420 Beans. All rights reserved.</p>
+    <p class="footer-copy" data-i18n="footer.copy">© 2026 420 Beans. Всички права запазени.</p>
     <div class="footer-social">
       <a href="#" aria-label="Instagram">Instagram</a>
       <a href="#" aria-label="Facebook">Facebook</a>
@@ -472,6 +485,8 @@
 </footer>
 
 <script src="./i18n.js"></script>
+<script src="./lib/cart-utils.js"></script>
+<script src="./product-jsonld.js"></script>
 <script src="./script.js"></script>
 </body>
 </html>

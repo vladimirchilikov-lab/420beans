@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="bg" data-seo-path="/post.html">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="/seo.js"></script>
+<title>Статия — 420 Beans</title>
+<meta name="description" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
+<!-- canonical + og:url are set by JS from the article's clean URL (/blog/<slug>).
+     No static canonical here on purpose: a wrong static one would tell crawlers to
+     collapse every article into /post.html. -->
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="420 Beans">
+<meta property="og:title" id="og-title" content="Статия — 420 Beans">
+<meta property="og:description" id="og-desc" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
+<!-- og:image / twitter:image are set only when a real article image exists;
+     twitter:card is `summary`, or `summary_large_image` when it does. -->
+<meta name="twitter:card" id="twitter-card" content="summary">
+<meta name="twitter:title" id="twitter-title" content="Статия — 420 Beans">
+<meta name="twitter:description" id="twitter-desc" content="Статия от журнала на 420 Beans — кафе, произход, процес и приготвяне.">
+<!-- twitter:image inserted only when a real article image exists. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=Source+Serif+4:wght@400;600;700&display=swap">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="page-simple">
+<nav id="mainNav">
+  <a href="/" class="nav-logo">420 <span>Beans</span></a>
+  <div class="nav-right">
+    <a href="/" class="nav-shop" id="shop-link">Магазин</a>
+    <div class="lang-switcher">
+      <button class="lang-btn active" id="btnBG" type="button" onclick="gotoLang('bg')">БГ</button>
+      <button class="lang-btn" id="btnEN" type="button" onclick="gotoLang('en')">EN</button>
+    </div>
+  </div>
+</nav>
+<main class="blog-main">
+  <article class="blog-article">
+    <p class="status-eyebrow">Журнал</p>
+    <h1 id="title" class="blog-title">Зареждане...</h1>
+    <div class="blog-meta" id="meta-row">
+      <span id="meta"></span>
+    </div>
+    <p id="status" class="muted" aria-live="polite"></p>
+    <img id="cover" class="blog-cover" alt="" style="display:none">
+    <div id="article-intro" class="article-intro" style="display:none"></div>
+    <nav id="article-toc" class="article-toc" aria-label="Съдържание" style="display:none"></nav>
+    <div id="content" class="prose"></div>
+    <div class="article-extras">
+      <div class="article-shop-cta"><a class="btn-primary" id="shop-cta" href="/">Към магазина</a></div>
+      <section class="article-related" id="article-related" style="display:none">
+        <h2 id="related-heading">Още статии</h2>
+        <div class="related-grid" id="related-grid"></div>
+      </section>
+    </div>
+  </article>
+</main>
+<footer class="page-footer"><p>© 2026 420 Beans. Всички права запазени.</p></footer>
+<script src="/blog-render.js"></script>
+<script>
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function safeUrl(u){u=String(u==null?'':u).trim(); return /^(https?:\/\/|\/(?!\/))/i.test(u)?u:'';}
+function sanitizeHtml(html){
+  const doc=new DOMParser().parseFromString(String(html||''),'text/html');
+  doc.querySelectorAll('script,iframe,object,embed,style,link,meta,base,form,input,button,textarea,select').forEach(n=>n.remove());
+  doc.querySelectorAll('*').forEach(el=>{
+    [...el.attributes].forEach(a=>{
+      const n=a.name.toLowerCase(); const v=String(a.value||'');
+      if(n.startsWith('on')) el.removeAttribute(a.name);
+      if((n==='href'||n==='src'||n==='xlink:href') && /^\s*(javascript:|data:text\/html|vbscript:)/i.test(v)) el.removeAttribute(a.name);
+      if(n==='srcdoc') el.removeAttribute(a.name);
+    });
+  });
+  return doc.body.innerHTML;
+}
+function renderContent(raw, articleTitle){
+  const s=String(raw||'');
+  // Everything is escaped; Markdown only. No HTML from the API is rendered.
+  if(window.BlogRender) return window.BlogRender.render(s, { articleTitle: articleTitle || '' });
+  return '<p>'+esc(s)+'</p>';
+}
+function setMeta(name, content, attr='name'){ let el=document.querySelector(`meta[${attr}="${name}"]`); if(!el){ el=document.createElement('meta'); el.setAttribute(attr,name); document.head.appendChild(el); } el.setAttribute('content', content||''); }
+function absUrl(u){ u=String(u||'').trim(); if(!u) return ''; if(/^https?:\/\//i.test(u)) return u; return location.origin + (u.charAt(0)==='/'?'':'/') + u; }
+// Public article address: /blog/<slug>; ?locale=en selects English.
+function postPathFor(locale, slug){ return '/blog/' + encodeURIComponent(slug) + (locale==='en' ? '?locale=en' : ''); }
+// BlogPosting structured data so Google can show the article properly.
+function setArticleJsonLd(p, canonPath, img, locale){
+  const el = document.getElementById('post-jsonld') || (() => {
+    const s=document.createElement('script'); s.type='application/ld+json'; s.id='post-jsonld'; document.head.appendChild(s); return s;
+  })();
+  const pageUrl = location.origin + canonPath;
+  const data = {
+    '@context':'https://schema.org',
+    '@type':'BlogPosting',
+    headline:p.title||'',
+    description:p.seo_description||p.excerpt||'',
+    inLanguage:locale,
+    mainEntityOfPage:{ '@type':'WebPage', '@id':pageUrl },
+    datePublished:p.published_at||undefined,
+    dateModified:p.updated_at||p.published_at||undefined,
+    author:p.author_name ? { '@type':'Person', name:p.author_name } : { '@type':'Organization', name:'420 Beans' },
+    publisher:{ '@type':'Organization', name:'420 Beans' },
+    image: img ? [absUrl(img)] : undefined
+  };
+  el.textContent = JSON.stringify(data);
+}
+
+// ── Article extras: intro, table of contents, related, language ──
+function slugifyAnchor(s){
+  return String(s||'').toLowerCase()
+    .replace(/[^\w\u0400-\u04FF\s-]/g,'')
+    .trim().replace(/\s+/g,'-').slice(0,60) || 'section';
+}
+
+function fillIntro(p, locale){
+  const box=document.getElementById('article-intro');
+  if(!box) return;
+  const text=String(p && p.excerpt || '').trim();
+  if(!text){ box.style.display='none'; return; }
+  const label=locale==='bg'?'Накратко':'In short';
+  box.innerHTML='<span class="article-intro-label">'+label+'</span><p>'+esc(text)+'</p>';
+  box.style.display='block';
+}
+
+function buildToc(locale){
+  const content=document.getElementById('content');
+  const toc=document.getElementById('article-toc');
+  if(!content || !toc) return;
+  const h2s=[...content.querySelectorAll('h2')];
+  if(h2s.length < 3){ toc.style.display='none'; return; }
+  const used={};
+  const items=h2s.map(h=>{
+    let id=slugifyAnchor(h.textContent); const base=id; let n=2;
+    while(used[id]){ id=base+'-'+n; n++; }
+    used[id]=1; h.id=id;
+    return '<li><a href="#'+id+'">'+esc((h.textContent||'').trim())+'</a></li>';
+  }).join('');
+  const title=locale==='bg'?'Съдържание':'Contents';
+  toc.innerHTML='<span class="article-toc-title">'+title+'</span><ol>'+items+'</ol>';
+  toc.style.display='block';
+}
+
+async function fetchRelated(post, locale, max){
+  try{
+    const r=await fetch('/api/posts?locale='+encodeURIComponent(locale)+'&limit=50&offset=0',{headers:{'Accept':'application/json'}});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok) return [];
+    const posts=Array.isArray(data.posts)?data.posts:[];
+    return posts
+      .filter(x=>x && x.slug && x.slug!==post.slug && (x.locale||locale)===locale)
+      .slice(0, max || 3);
+  }catch(_){ return []; }
+}
+
+function renderRelated(items, locale){
+  const grid=document.getElementById('related-grid');
+  const wrap=document.getElementById('article-related');
+  if(!grid || !wrap) return;
+  if(!items || !items.length){ return; }
+  const head=document.getElementById('related-heading');
+  if(head) head.textContent=locale==='bg'?'Още статии':'More articles';
+  grid.innerHTML = items.map(p=>{
+    const img=safeUrl(p.cover_image_url||'');
+    const postUrl = postPathFor(p.locale||locale, p.slug||'');
+    const title=esc(p.title||'Untitled');
+    const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
+    const cat=p.category?esc(p.category):'';
+    return `<a class="related-card" href="${postUrl}">
+      ${img?'<img class="related-cover" src="'+esc(img)+'" alt="'+esc(p.cover_alt||p.title||'')+'" loading="lazy">':'<div class="related-cover related-cover-fallback" aria-hidden="true">420 Beans</div>'}
+      <h3 class="related-title">${title}</h3>
+      <span class="related-meta">${[cat,date].filter(Boolean).join(' · ')}</span>
+    </a>`;
+  }).join('');
+  installImageFallbacks(grid);
+  wrap.style.display='block';
+}
+
+function installImageFallbacks(scope){
+  const root=scope || document;
+  root.querySelectorAll('img.post-cover, img.related-cover').forEach(img=>{
+    img.addEventListener('error', function(){
+      const isCover = img.className === 'post-cover';
+      const replacement=document.createElement('div');
+      replacement.className = isCover ? 'post-cover post-cover-fallback' : 'related-cover related-cover-fallback';
+      replacement.setAttribute('aria-hidden','true');
+      replacement.textContent = img.alt || '420 Beans';
+      const target = isCover && img.parentNode ? img.parentNode : img;
+      target.replaceWith(replacement);
+    }, {once:true});
+  });
+}
+
+function setActiveLang(locale){
+  const bg=document.getElementById('btnBG'); const en=document.getElementById('btnEN');
+  if(bg) bg.classList.toggle('active', locale==='bg');
+  if(en) en.classList.toggle('active', locale==='en');
+}
+
+async function gotoLang(target){
+  target = target==='en' ? 'en' : 'bg';
+  const locale = window.__currentLocale || 'bg';
+  if(target===locale) return;
+  const p = window.__currentPost;
+  if(p){
+    try{
+      const tr = await findTranslation(p);
+      if(tr && tr.locale===target){
+        location.href = postPathFor(tr.locale, tr.slug);
+        return;
+      }
+    }catch(_){}
+  }
+  location.href='/blog.html?locale='+encodeURIComponent(target);
+}
+window.gotoLang = gotoLang;
+
+async function findTranslation(post){
+  if(!post || !post.translation_group_id) return null;
+  const other = post.locale === 'bg' ? 'en' : 'bg';
+  try{
+    const r=await fetch('/api/posts?locale='+encodeURIComponent(other)+'&limit=100&offset=0',{headers:{'Accept':'application/json'}});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok) return null;
+    const match=(Array.isArray(data.posts)?data.posts:[]).find(p=>p && p.translation_group_id===post.translation_group_id && p.locale===other);
+    return match ? {locale:other, slug:match.slug} : null;
+  }catch(_){ return null; }
+}
+async function load(){
+  const params=new URLSearchParams(location.search);
+  let slug=params.get('slug');
+  let locale=((params.get('locale')||'bg').toLowerCase()==='en')?'en':'bg';
+  // /blog/<slug> and /en/blog/<slug> are rewritten to this page with a query,
+  // but read the path too so the page also works if that rewrite is bypassed.
+  if(!slug){
+    const m=location.pathname.match(/^\/(en\/)?blog\/([^/]+)\/?$/);
+    if(m){ slug=decodeURIComponent(m[2]); if(m[1]) locale='en'; }
+  }
+  document.documentElement.lang=locale;
+  const shop=document.getElementById('shop-link'); if(shop) shop.textContent=locale==='bg'?'Магазин':'Shop';
+ setActiveLang(locale); window.__currentLocale=locale;
+  const status=document.getElementById('status');
+  const t = locale==='bg' ? {notFound:'Статията не е намерена.', err:'Статията не може да се зареди.', alt:'Read in English'} : {notFound:'Article not found.', err:'Unable to load article.', alt:'Чети на български'};
+  if(!slug){ status.textContent=t.notFound; status.className='err'; document.getElementById('title').textContent=t.notFound; return; }
+  try{
+    const r=await fetch('/api/posts?slug='+encodeURIComponent(slug)+'&locale='+encodeURIComponent(locale),{headers:{'Accept':'application/json'}});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ status.textContent=r.status===404?t.notFound:t.err; status.className='err'; document.getElementById('title').textContent=r.status===404?t.notFound:'Error'; return; }
+    const p=(data.posts||[])[0];
+    if(!p){ status.textContent=t.notFound; status.className='err'; document.getElementById('title').textContent=t.notFound; return; }
+    const title=p.seo_title||p.title||'Article';
+    const desc=p.seo_description||p.excerpt||'';
+    const fullTitle=title+' — 420 Beans';
+    const canonPath=postPathFor(p.locale||locale, p.slug||slug);
+    const img=safeUrl(p.cover_image_url);                        // hero image
+    const shareImage=safeUrl(p.og_image_url) || safeUrl(p.cover_image_url); // social sharing
+    if(window.SEO){
+      window.SEO.setArticle({ title: fullTitle, description: desc, image: shareImage || null, path: canonPath });
+    } else {
+      document.title=fullTitle;
+      setMeta('description', desc);
+      setMeta('og:title', title, 'property');
+      setMeta('og:description', desc, 'property');
+      let can=document.getElementById('canonical');
+      if(!can){ can=document.createElement('link'); can.rel='canonical'; can.id='canonical'; document.head.appendChild(can); }
+      can.setAttribute('href', location.origin+canonPath);
+      setMeta('og:url', location.origin+canonPath, 'property');
+      if(shareImage) setMeta('og:image', shareImage, 'property');
+    }
+    document.getElementById('title').textContent=p.title||'Untitled';
+    const date=p.published_at?new Date(p.published_at).toLocaleDateString(locale==='bg'?'bg-BG':'en-GB'):'';
+    const words=String(p.content||'').replace(/<[^>]+>/g,' ').split(/\s+/).filter(Boolean).length;
+    const minutes=Math.max(1, Math.round(words/200));
+    const readLabel=locale==='bg'?(minutes+' мин четене'):(minutes+' min read');
+    document.getElementById('meta').textContent=[p.category,date,p.author_name,readLabel].filter(Boolean).join(' · ');
+    if(p.published_at) setMeta('article:published_time', new Date(p.published_at).toISOString(), 'property');
+    if(p.updated_at||p.published_at) setMeta('article:modified_time', new Date(p.updated_at||p.published_at).toISOString(), 'property');
+    setArticleJsonLd(p, canonPath, img || shareImage, locale);
+    if(img){ const c=document.getElementById('cover'); c.src=img; c.alt=p.cover_alt||p.title||''; c.style.display='block'; }
+    document.getElementById('content').innerHTML=renderContent(p.content||p.excerpt||'', p.title||'');
+    fillIntro(p, locale);
+    buildToc(locale);
+    installImageFallbacks(document.getElementById('content'));
+    window.__currentPost=p;
+    fetchRelated(p, p.locale||locale, 3).then(items=>renderRelated(items, p.locale||locale)).catch(()=>{});
+    status.textContent='';
+    // Language switcher: gotoLang() reads the current article and finds its translation.
+  }catch(e){ status.textContent=t.err; status.className='err'; }
+}
+load();
+</script>
+</body>
+</html>

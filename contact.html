@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="bg" data-seo-path="/contact.html">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<script src="./seo.js"></script>
+<title>Контакти — 420 Beans</title>
+<meta name="description" content="Свържете се с 420 Beans за въпроси относно поръчки, доставка или продукти.">
+<link rel="canonical" href="https://420beans.vercel.app/contact.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="420 Beans">
+<meta property="og:title" content="Контакти — 420 Beans">
+<meta property="og:description" content="Свържете се с 420 Beans за въпроси относно поръчки, доставка или продукти.">
+<meta property="og:url" content="https://420beans.vercel.app/contact.html">
+<meta property="og:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Контакти — 420 Beans">
+<meta name="twitter:description" content="Свържете се с 420 Beans за въпроси относно поръчки, доставка или продукти.">
+<meta name="twitter:image" content="https://420beans.vercel.app/images/Panoramica-de-la-finca-de-cafe-La-Esperanza-en-Huila-Colombia-600x800.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@400;700&family=DM+Mono:wght@300;400&display=swap">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>☕</text></svg>">
+<link rel="stylesheet" href="./style.css">
+<style>body{font-family:'DM Mono',monospace;background:#0a0a0a;color:#f0ece4;margin:0}h1,h2{font-family:'Playfair Display',serif}main{max-width:760px;margin:0 auto;padding:120px 24px 64px}a{color:#c8a96e}p,li{line-height:1.7;opacity:.88}
+.lang-switcher{border-color:rgba(240,236,228,.25)}
+.lang-btn{background:transparent;color:#f0ece4;opacity:.55;border:0;font:inherit;cursor:pointer}
+.lang-btn.active{background:#f0ece4;color:#0a0a0a;opacity:1}</style>
+</head>
+<body class="page-simple">
+<nav id="mainNav"><a href="./" class="nav-logo">420 <span>Beans</span></a><div class="nav-right">
+  <div class="lang-switcher">
+    <button class="lang-btn active" id="btnBG" type="button" onclick="setContactLang('bg')">БГ</button>
+    <button class="lang-btn" id="btnEN" type="button" onclick="setContactLang('en')">EN</button>
+  </div>
+  <a href="./" class="btn-ghost" id="back-link">← Начало</a>
+</div></nav>
+<main>
+  <p class="status-eyebrow" id="eyebrow">Информация</p>
+  <h1 id="heading">Контакти</h1>
+  <p id="intro">За въпроси относно поръчки, продукти, доставка или партньорства се свържете с нас на:</p>
+  <p><strong id="email-label">Имейл:</strong> <a href="mailto:hello@420beans.com">hello@420beans.com</a></p>
+  <p id="note">Стремим се да отговорим възможно най-бързо в рамките на работните дни. Ако въпросът ви е за съществуваща поръчка, моля, посочете номера ѝ.</p>
+</main>
+<footer class="page-footer"><p id="footer-copy">© 2026 420 Beans. Всички права запазени.</p></footer>
+<script>
+  const CONTACT_I18N = {
+    bg: {
+      title: 'Контакти — 420 Beans',
+      desc: 'Свържете се с 420 Beans за въпроси относно поръчки, доставка или продукти.',
+      eyebrow: 'Информация',
+      heading: 'Контакти',
+      intro: 'За въпроси относно поръчки, продукти, доставка или партньорства се свържете с нас на:',
+      emailLabel: 'Имейл:',
+      note: 'Стремим се да отговорим възможно най-бързо в рамките на работните дни. Ако въпросът ви е за съществуваща поръчка, моля, посочете номера ѝ.',
+      back: '← Начало',
+      footer: '© 2026 420 Beans. Всички права запазени.'
+    },
+    en: {
+      title: 'Contact — 420 Beans',
+      desc: 'Contact 420 Beans for questions about orders, shipping, or products.',
+      eyebrow: 'Info',
+      heading: 'Contact',
+      intro: 'For questions about orders, products, shipping, or partnerships, contact us at:',
+      emailLabel: 'Email:',
+      note: 'We aim to respond as soon as possible during business days. Please include your order reference if your question is about an existing order.',
+      back: '← Home',
+      footer: '© 2026 420 Beans. All rights reserved.'
+    }
+  };
+
+  function setContactLang(l) {
+    const t = CONTACT_I18N[l] || CONTACT_I18N.bg;
+    document.title = t.title;
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) meta.setAttribute('content', t.desc);
+    document.getElementById('eyebrow').textContent = t.eyebrow;
+    document.getElementById('heading').textContent = t.heading;
+    document.getElementById('intro').textContent = t.intro;
+    document.getElementById('email-label').textContent = t.emailLabel;
+    document.getElementById('note').textContent = t.note;
+    document.getElementById('back-link').textContent = t.back;
+    document.getElementById('footer-copy').textContent = t.footer;
+    document.getElementById('btnBG').classList.toggle('active', l === 'bg');
+    document.getElementById('btnEN').classList.toggle('active', l === 'en');
+    document.documentElement.lang = l;
+    try { localStorage.setItem('lang', l); } catch (_) {}
+  }
+
+  let contactLang = 'bg';
+  try { contactLang = localStorage.getItem('lang') === 'en' ? 'en' : 'bg'; } catch (_) { contactLang = 'bg'; }
+  setContactLang(contactLang);
+</script>
+</body>
+</html>
