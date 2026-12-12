@@ -552,20 +552,6 @@ nav.scrolled {
   font-weight: 900; color: rgba(255,255,255,0.03); line-height: 1.1; text-align: center;
   position: absolute; white-space: nowrap; user-select: none;
 }
-.sub-cups { position: relative; z-index: 2; display: flex; gap: 20px; }
-.cup {
-  width: 70px; height: 90px;
-  background: linear-gradient(170deg, var(--warm) 0%, #8B6040 100%);
-  border-radius: 4px 4px 12px 12px; position: relative;
-  box-shadow: 0 20px 40px rgba(0,0,0,0.4); transition: transform 0.3s ease;
-}
-.cup:nth-child(2) { transform: translateY(-15px); background: linear-gradient(170deg, #C8D0E0 0%, #8090A8 100%); }
-.cup:nth-child(3) { transform: translateY(-5px);  background: linear-gradient(170deg, #90B88A 0%, #506048 100%); }
-.cup:hover { transform: translateY(-20px) !important; }
-.cup::after { content: ''; position: absolute; top: 18px; right: -18px; width: 18px; height: 24px; border: 3px solid rgba(255,255,255,0.4); border-left: none; border-radius: 0 12px 12px 0; }
-.cup-top { position: absolute; top: 0; left: 0; right: 0; height: 14px; background: rgba(255,255,255,0.15); border-radius: 4px 4px 0 0; }
-.cup-liquid { position: absolute; top: 14px; left: 4px; right: 4px; height: 20px; background: rgba(40,20,10,0.6); border-radius: 0 0 2px 2px; }
-
 /* ── TESTIMONIALS ── */
 .testimonials { padding: 120px 48px; border-bottom: 1px solid rgba(26,21,18,0.1); }
 .testimonial-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; background: rgba(26,21,18,0.08); }
