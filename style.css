@@ -129,6 +129,8 @@ nav.scrolled {
 }
 .nav-logo span { color: var(--warm); }
 .nav-links { display: flex; gap: 40px; list-style: none; }
+/* Fixed nav must not cover in-page anchor targets. */
+#shop, #process, #subscribe, #about { scroll-margin-top: 112px; }
 .nav-links a {
   font-family: 'DM Mono', monospace;
   font-size: 0.95rem;
@@ -781,12 +783,57 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
 .page-footer p { font-size: 0.85rem; color: var(--muted); letter-spacing: 0.06em; }
 
 /* ── MOBILE ── */
+/* Small laptops / landscape tablets: tighten the single-row nav so the cart
+   never clips (it did at 901–913px). */
+@media (min-width: 901px) and (max-width: 1080px) {
+  nav { padding: 24px 28px; }
+  .nav-links { gap: 20px; }
+  .nav-links a { font-size: 0.9rem; }
+}
 @media (max-width: 900px) {
-  nav { padding: 18px 20px; }
-  .nav-links { display: none; }
+  /* Mobile nav: logo + language + cart on one row, links on a second row
+     so that Blog (and the rest of the menu) stays reachable on phones. */
+  nav {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    row-gap: 6px;
+    padding: 10px 16px 8px;
+  }
+  .nav-logo {
+    grid-column: 1;
+    grid-row: 1;
+    font-size: 0.95rem;
+    letter-spacing: 0.1em;
+    gap: 8px;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  nav .nav-logo .brand-mark,
+  nav .nav-logo .brand-mark svg {
+    width: 34px !important;
+    height: 34px !important;
+    min-width: 34px !important;
+  }
+  .nav-right { grid-column: 2; grid-row: 1; gap: 12px; }
+  .lang-btn { padding: 6px 9px; font-size: 0.8rem; letter-spacing: 0.06em; }
+  .nav-cart { font-size: 0.8rem; letter-spacing: 0.06em; }
+  .nav-links {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px 12px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(26,21,18,0.08);
+  }
+  .nav-links li { flex: 0 0 auto; }
+  .nav-links a { font-size: 0.72rem; letter-spacing: 0.04em; white-space: nowrap; }
+  #shop, #process, #subscribe, #about { scroll-margin-top: 100px; }
   .hero { grid-template-columns: 1fr; }
   .hero-right { height: 55vw; min-height: 260px; }
-  .hero-left { padding: 100px 20px 60px; }
+  .hero-left { padding: 112px 20px 60px; }
   .hero-title { font-size: clamp(3rem, 12vw, 5rem); }
   .intro, .process-header { grid-template-columns: 1fr; }
   .intro-left { padding-right: 0; margin-bottom: 40px; }
@@ -808,9 +855,23 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
   .footer-top { grid-template-columns: 1fr; }
   .hero-title { font-size: clamp(2.5rem, 14vw, 4rem); }
   .process-steps { grid-template-columns: 1fr; }
-  .nav-right { gap: 12px; }
-  .lang-btn { padding: 6px 10px; }
-  .nav-cart { letter-spacing: 0.1em; }
+  .nav-right { gap: 10px; }
+  .lang-btn { padding: 6px 8px; }
+  .nav-cart { letter-spacing: 0.04em; }
+}
+@media (max-width: 360px) {
+  /* Very narrow phones: keep the logo, language switcher, cart and menu row
+     inside the viewport. */
+  .nav-logo { font-size: 0.85rem; letter-spacing: 0.06em; gap: 6px; }
+  nav .nav-logo .brand-mark,
+  nav .nav-logo .brand-mark svg {
+    width: 30px !important;
+    height: 30px !important;
+    min-width: 30px !important;
+  }
+  .nav-right { gap: 8px; }
+  .lang-btn { padding: 6px 7px; font-size: 0.75rem; }
+  .nav-cart { font-size: 0.75rem; }
 }
 
 /* ── WEIGHT SELECTOR ── */
