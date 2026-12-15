@@ -129,6 +129,8 @@ nav.scrolled {
 }
 .nav-logo span { color: var(--warm); }
 .nav-links { display: flex; gap: 40px; list-style: none; }
+/* Fixed nav must not cover in-page anchor targets. */
+#shop, #process, #subscribe, #about { scroll-margin-top: 112px; }
 .nav-links a {
   font-family: 'DM Mono', monospace;
   font-size: 0.95rem;
@@ -781,6 +783,13 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
 .page-footer p { font-size: 0.85rem; color: var(--muted); letter-spacing: 0.06em; }
 
 /* ── MOBILE ── */
+/* Small laptops / landscape tablets: tighten the single-row nav so the cart
+   never clips (it did at 901–913px). */
+@media (min-width: 901px) and (max-width: 1080px) {
+  nav { padding: 24px 28px; }
+  .nav-links { gap: 20px; }
+  .nav-links a { font-size: 0.9rem; }
+}
 @media (max-width: 900px) {
   /* Mobile nav: logo + language + cart on one row, links on a second row
      so that Blog (and the rest of the menu) stays reachable on phones. */
@@ -821,6 +830,7 @@ footer { background: var(--ink); padding: 80px 48px 40px; }
   }
   .nav-links li { flex: 0 0 auto; }
   .nav-links a { font-size: 0.72rem; letter-spacing: 0.04em; white-space: nowrap; }
+  #shop, #process, #subscribe, #about { scroll-margin-top: 100px; }
   .hero { grid-template-columns: 1fr; }
   .hero-right { height: 55vw; min-height: 260px; }
   .hero-left { padding: 112px 20px 60px; }
