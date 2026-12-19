@@ -21,7 +21,7 @@ function chain(singleData = {id:'11111111-1111-1111-1111-111111111111',status:'d
   let singleCount = 0;
   const c = {
     select(){return c}, eq(){return c}, order(){return c}, limit(){return c}, range: async()=>({data:[],error:null,count:0}),
-    insert(v){c.insertValue=v;return c}, update(v){c.updateValue=v;return c}, delete(){return c},
+    insert(v){c.insertValue=v;return c}, update(v){c.updateValue=v;return c}, delete(){return c}, is(){return c},
     single: async()=>({data:queue[Math.min(singleCount++, queue.length - 1)],error:null}),
   };
   return c;

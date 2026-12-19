@@ -78,4 +78,33 @@ describe("Admin API hardening", () => {
     await handler({ method: "POST", headers: { authorization: "Bearer tok" }, body: { action: "orders.setStatus", id: PID, status: "bogus" } }, res);
     expect(res.status).toHaveBeenCalledWith(400);
   });
+
+  it("allows Supabase Auth admins even when ADMIN_PASSWORD is not set", async () => {
+    delete process.env.ADMIN_PASSWORD;
+    adminAuthStub.__setVerifyToken(() => false);
+    const schemaChain = buildChain();
+    schemaChain.limit.mockResolvedValue({ data: [{ id: 1 }], error: null });
+    const adminChain = buildChain();
+    adminChain.maybeSingle.mockResolvedValue({ data: { user_id: "u1", role: "owner", active: true }, error: null });
+    supabaseStub.__setCreateClient(() => ({
+      from: vi.fn((table) => table === "admin_users" ? adminChain : schemaChain),
+      auth: { getUser: vi.fn(async () => ({ data: { user: { id: "u1" } }, error: null })) },
+    }));
+    const res = mockRes();
+    await handler({ method: "POST", headers: { authorization: "Bearer jwt" }, body: { action: "init" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+  });
+
+  it("rejects image upload whose bytes do not match the declared type", async () => {
+    adminAuthStub.__setVerifyToken(() => true);
+    const chain = buildChain();
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain), auth: { getUser: vi.fn() } }));
+    const res = mockRes();
+    await handler({
+      method: "POST",
+      headers: { authorization: "Bearer tok" },
+      body: { action: "image.upload", contentType: "image/png", data: Buffer.from("not a png").toString("base64") },
+    }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
 });

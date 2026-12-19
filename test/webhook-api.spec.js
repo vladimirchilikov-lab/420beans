@@ -46,7 +46,7 @@ describe("Webhook API", () => {
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
     stripeStub.__setConstructEvent(() => ({
       type: "checkout.session.completed",
-      data: { object: { id: "cs_1", amount_total: 2500, customer_details: { email: "a@b.com" }, metadata: { items: '[{"id":"p1","quantity":1,"weight":250}]' } } },
+      data: { object: { id: "cs_1", amount_total: 2500, payment_status: "paid", currency: "eur", mode: "payment", customer_details: { email: "a@b.com" }, metadata: { items: '[{"id":"p1","quantity":1,"weight":250}]' } } },
     }));
     const res = mockRes();
     await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
@@ -62,7 +62,7 @@ describe("Webhook API", () => {
     const chain = buildChain();
     chain.maybeSingle.mockResolvedValue({ data: { id: "o1" }, error: null });
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
-    stripeStub.__setConstructEvent(() => ({ type: "checkout.session.completed", data: { object: { id: "cs_1", amount_total: 2500, metadata: { items: "[]" } } } }));
+    stripeStub.__setConstructEvent(() => ({ type: "checkout.session.completed", data: { object: { id: "cs_1", amount_total: 2500, payment_status: "paid", currency: "eur", mode: "payment", metadata: { items: "[]" } } } }));
     const res = mockRes();
     await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -73,7 +73,7 @@ describe("Webhook API", () => {
     const chain = buildChain();
     chain.insert.mockResolvedValue({ error: { code: "23505", message: "duplicate" } });
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
-    stripeStub.__setConstructEvent(() => ({ type: "checkout.session.completed", data: { object: { id: "cs_1", amount_total: 2500, metadata: { items: "[]" } } } }));
+    stripeStub.__setConstructEvent(() => ({ type: "checkout.session.completed", data: { object: { id: "cs_1", amount_total: 2500, payment_status: "paid", currency: "eur", mode: "payment", metadata: { items: "[]" } } } }));
     const res = mockRes();
     await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -83,7 +83,7 @@ describe("Webhook API", () => {
     const chain = buildChain();
     chain.insert.mockResolvedValue({ error: { code: "42P01", message: "db down" } });
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
-    stripeStub.__setConstructEvent(() => ({ type: "checkout.session.completed", data: { object: { id: "cs_1", amount_total: 2500, metadata: { items: "[]" } } } }));
+    stripeStub.__setConstructEvent(() => ({ type: "checkout.session.completed", data: { object: { id: "cs_1", amount_total: 2500, payment_status: "paid", currency: "eur", mode: "payment", metadata: { items: "[]" } } } }));
     const res = mockRes();
     await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
     expect(res.status).toHaveBeenCalledWith(500);
@@ -101,5 +101,49 @@ describe("Webhook API", () => {
     await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res2);
     expect(res2.status).toHaveBeenCalledWith(200);
     expect(chain.insert).not.toHaveBeenCalled();
+  });
+
+  it("does not save an order when payment_status is not paid", async () => {
+    const chain = buildChain();
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+    stripeStub.__setConstructEvent(() => ({
+      type: "checkout.session.completed",
+      data: { object: { id: "cs_unpaid", amount_total: 2500, payment_status: "unpaid", currency: "eur", mode: "payment", metadata: { items: "[]" } } },
+    }));
+    const res = mockRes();
+    await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(chain.insert).not.toHaveBeenCalled();
+  });
+
+  it("does not save an order with wrong currency or mode", async () => {
+    const chain = buildChain();
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+    for (const patch of [{ currency: "usd" }, { mode: "subscription" }]) {
+      stripeStub.__setConstructEvent(() => ({
+        type: "checkout.session.completed",
+        data: { object: { id: "cs_bad", amount_total: 2500, payment_status: "paid", currency: "eur", mode: "payment", ...patch, metadata: { items: "[]" } } },
+      }));
+      const res = mockRes();
+      await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
+      expect(res.status).toHaveBeenCalledWith(200);
+    }
+    expect(chain.insert).not.toHaveBeenCalled();
+  });
+
+  it("saves a paid order on checkout.session.async_payment_succeeded", async () => {
+    const chain = buildChain();
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+    stripeStub.__setConstructEvent(() => ({
+      type: "checkout.session.async_payment_succeeded",
+      data: { object: { id: "cs_async", amount_total: 3200, payment_status: "paid", currency: "eur", mode: "payment", metadata: { items: '[{"id":"p1","quantity":1,"weight":500}]' } } },
+    }));
+    const res = mockRes();
+    await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(chain.insert).toHaveBeenCalled();
+    const inserted = chain.insert.mock.calls[0][0][0];
+    expect(inserted.stripe_session_id).toBe("cs_async");
+    expect(inserted.status).toBe("paid");
   });
 });

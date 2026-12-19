@@ -1,5 +1,12 @@
+const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 const { rateLimit } = require('../lib/rate-limit');
+
+function secretEquals(provided, expected) {
+  const a = crypto.createHash('sha256').update(String(provided || '')).digest();
+  const b = crypto.createHash('sha256').update(String(expected || '')).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 module.exports = async (req, res) => {
   // Мониторинг услугите (UptimeRobot и др.) често проверяват с HEAD.
@@ -19,7 +26,7 @@ module.exports = async (req, res) => {
   const requiredSecret = process.env.KEEPALIVE_SECRET || '';
   if (requiredSecret) {
     const provided = req.headers['x-keepalive-token'] || (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-    if (!provided || provided !== requiredSecret) {
+    if (!provided || !secretEquals(provided, requiredSecret)) {
       return res.status(401).json({ error: 'Unauthorized' });
     }
   }

@@ -252,8 +252,6 @@ module.exports = async function handler(req, res) {
 
     const systemPrompt = buildSystemPrompt(catalogBlock, lang);
 
-    stage = 'llm-call';
-
     const geminiContents = validMessages.map(function (message) {
       return {
         role: message.role === 'assistant' ? 'model' : 'user',

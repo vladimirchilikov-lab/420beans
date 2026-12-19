@@ -81,7 +81,15 @@ module.exports = async (req, res) => {
     // Diagnostic: only booleans, never secrets.
     console.log('Products ENV CHECK', { configured });
 
+    // Production must never silently serve stale products.json when the live
+    // catalog source is missing or failing: surface an explicit error instead.
+    const isProduction = process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
+
     if (!configured) {
+      if (isProduction) {
+        console.error('Products source unavailable: supabase not configured');
+        return res.status(503).json({ error: 'Catalog temporarily unavailable' });
+      }
       const products = loadStaticProducts();
       console.log('Products source: fallback (supabase not configured), count=', products.length);
       return res.status(200).json({ products, source: 'fallback', reason: 'not_configured' });
@@ -105,6 +113,9 @@ module.exports = async (req, res) => {
         details: error.details,
         hint: error.hint
       });
+      if (isProduction) {
+        return res.status(503).json({ error: 'Catalog temporarily unavailable' });
+      }
       const products = loadStaticProducts();
       console.log('Products source: fallback (supabase error), count=', products.length);
       return res.status(200).json({ products, source: 'fallback', reason: 'supabase_error' });
@@ -125,6 +136,10 @@ module.exports = async (req, res) => {
 
   } catch (err) {
     console.error('Products unexpected error:', err && err.message ? err.message : err);
+    const isProduction = process.env.VERCEL_ENV === 'production' || process.env.NODE_ENV === 'production';
+    if (isProduction) {
+      return res.status(503).json({ error: 'Catalog temporarily unavailable' });
+    }
     try {
       const products = loadStaticProducts();
       console.log('Products source: fallback (unexpected error), count=', products.length);

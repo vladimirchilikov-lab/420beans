@@ -32,6 +32,47 @@ function parseItems(metadata) {
   }
 }
 
+function isPaidCheckoutSession(session) {
+  return Boolean(session)
+    && session.payment_status === 'paid'
+    && session.currency === 'eur'
+    && session.mode === 'payment';
+}
+
+async function persistPaidOrder(supabase, session) {
+  // Idempotency: check for duplicate, and also tolerate unique constraint race.
+  const { data: existing, error: lookupError } = await supabase
+    .from('orders')
+    .select('id')
+    .eq('stripe_session_id', session.id)
+    .maybeSingle();
+
+  if (lookupError) throw lookupError;
+
+  if (existing) return;
+
+  const { error } = await supabase
+    .from('orders')
+    .insert([{
+      stripe_session_id: session.id,
+      customer_email: session.customer_details?.email || session.customer_email || 'unknown',
+      total: session.amount_total,
+      status: 'paid',
+      items: parseItems(session.metadata),
+    }]);
+
+  if (error) {
+    // Unique violation means another delivery already inserted - idempotent OK.
+    if (error.code === '23505') {
+      console.log(`Webhook duplicate ignored for session ${session.id}`);
+    } else {
+      throw error;
+    }
+  } else {
+    console.log(`Order saved for session ${session.id}`);
+  }
+}
+
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).end();
 
@@ -65,40 +106,21 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error: 'Invalid signature' });
   }
 
-  if (event.type === 'checkout.session.completed') {
-    const session = event.data.object;
+  const paidEventTypes = ['checkout.session.completed', 'checkout.session.async_payment_succeeded'];
+  if (paidEventTypes.includes(event.type)) {
+    const session = (event.data && event.data.object) || {};
+    if (!isPaidCheckoutSession(session)) {
+      // Delayed payment methods fire `completed` before funds settle. Never mark
+      // an order as paid unless Stripe confirms payment_status=paid for EUR one-off.
+      console.log(
+        `Webhook ignored non-paid/mismatched session ${session.id || 'unknown'} ` +
+        `(type=${event.type}, payment_status=${session.payment_status || 'unknown'}, ` +
+        `currency=${session.currency || 'unknown'}, mode=${session.mode || 'unknown'})`
+      );
+      return res.status(200).json({ received: true });
+    }
     try {
-      // Idempotency: check for duplicate, and also tolerate unique constraint race.
-      const { data: existing, error: lookupError } = await supabase
-        .from('orders')
-        .select('id')
-        .eq('stripe_session_id', session.id)
-        .maybeSingle();
-
-      if (lookupError) throw lookupError;
-
-      if (!existing) {
-        const { error } = await supabase
-          .from('orders')
-          .insert([{
-            stripe_session_id: session.id,
-            customer_email: session.customer_details?.email || session.customer_email || 'unknown',
-            total: session.amount_total,
-            status: 'paid',
-            items: parseItems(session.metadata),
-          }]);
-
-        if (error) {
-          // Unique violation means another delivery already inserted - idempotent OK.
-          if (error.code === '23505') {
-            console.log(`Webhook duplicate ignored for session ${session.id}`);
-          } else {
-            throw error;
-          }
-        } else {
-          console.log(`Order saved for session ${session.id}`);
-        }
-      }
+      await persistPaidOrder(supabase, session);
     } catch (err) {
       console.error('Order save error:', err && err.message ? err.message : err);
       // Return 500 so Stripe retries; idempotency guards against duplicates.

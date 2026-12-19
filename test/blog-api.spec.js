@@ -1289,6 +1289,49 @@ describe("Sprint 06I - Supabase Auth RBAC and mutation boundaries", () => {
     expect(post.updated_by).toBeUndefined();
     expect(post.published_by).toBeUndefined();
   });
+
+  it("action 'publish' publishes a draft and sets published_at", async () => {
+    const { chain } = setupSupabaseAuth({ role: 'owner' });
+    let singleCalls = 0;
+    chain.single.mockImplementation(async () => {
+      singleCalls++;
+      if (singleCalls === 1) return { data: { id: PID, status: 'draft', published_at: null, locale: 'bg', translation_group_id: null }, error: null };
+      return { data: { id: PID, status: 'published', published_at: '2026-01-01T00:00:00Z', locale: 'bg', translation_group_id: null, title: 'T' }, error: null };
+    });
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer jwt" }, query: { id: PID }, body: { action: "publish" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(chain.__updated && chain.__updated.status).toBe("published");
+    expect(chain.__updated && chain.__updated.published_at).toBeTruthy();
+  });
+
+  it("action 'soft_delete' sets deleted_at on PUT", async () => {
+    const { chain } = setupSupabaseAuth({ role: 'owner' });
+    let singleCalls = 0;
+    chain.single.mockImplementation(async () => {
+      singleCalls++;
+      if (singleCalls === 1) return { data: { id: PID, status: 'draft', published_at: null, locale: 'bg', translation_group_id: null, deleted_at: null }, error: null };
+      return { data: { id: PID, status: 'draft', locale: 'bg', translation_group_id: null, deleted_at: '2026-01-01T00:00:00Z', title: 'T' }, error: null };
+    });
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer jwt" }, query: { id: PID }, body: { action: "soft_delete" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(typeof (chain.__updated && chain.__updated.deleted_at)).toBe("string");
+  });
+
+  it("unexpected handler errors return 500 JSON instead of unhandled rejection", async () => {
+    const { srv, chain } = setupSupabaseAuth({ role: 'owner' });
+    const origFrom = srv.from.getMockImplementation();
+    srv.from.mockImplementation((table) => {
+      if (table === "posts") throw new Error("boom");
+      return origFrom(table);
+    });
+    const res = mockRes();
+    await postsHandler({ method: "PUT", headers: { authorization: "Bearer jwt" }, query: { id: PID }, body: { title: "x" } }, res);
+    expect(res.status).toHaveBeenCalledWith(500);
+    expect(res.json).toHaveBeenCalledWith({ error: "Internal server error" });
+    expect(chain).toBeTruthy();
+  });
 });
 
 describe("Blog API — Preview token (stateless signed)", () => {

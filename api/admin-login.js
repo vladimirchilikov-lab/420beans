@@ -1,4 +1,5 @@
 const { isConfigured, checkPassword, createToken, parseBody } = require('../lib/admin-auth');
+const { rateLimit } = require('../lib/rate-limit');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -7,6 +8,12 @@ module.exports = async (req, res) => {
 
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
+  }
+
+  const limit = rateLimit(req, { limit: 10, windowMs: 60 * 1000 });
+  if (!limit.allowed) {
+    res.setHeader('Retry-After', String(limit.retryAfterSec || 60));
+    return res.status(429).json({ error: 'too_many_requests', message: 'Твърде много опити. Опитай отново след минута.' });
   }
 
   if (!isConfigured()) {

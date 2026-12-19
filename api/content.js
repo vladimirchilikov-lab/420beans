@@ -10,6 +10,10 @@ module.exports = async (req, res) => {
   res.setHeader('Cache-Control', 'public, s-maxage=20, stale-while-revalidate=60');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD, OPTIONS');
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
 
   const empty = { texts: {}, settings: {} };
 

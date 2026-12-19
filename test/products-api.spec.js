@@ -94,4 +94,28 @@ describe("Products API regression", () => {
     expect(Array.isArray(body.products)).toBe(true);
     expect(["static","none","fallback"]).toContain(body.source);
   });
+
+  it("does not silently fall back to static in production on Supabase error", async () => {
+    process.env.VERCEL_ENV = "production";
+    const chain = buildChain();
+    chain.order.mockResolvedValue({ data: null, error: { message: "secret db", code: "X" } });
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+    const res = mockRes();
+    await handler({ method: "GET", headers: {} }, res);
+    expect(res.status).toHaveBeenCalledWith(503);
+    const body = res.json.mock.calls[0][0];
+    expect(body.error).toBeTruthy();
+    expect(JSON.stringify(body)).not.toContain("secret db");
+  });
+
+  it("does not silently fall back to static in production when Supabase is not configured", async () => {
+    process.env.VERCEL_ENV = "production";
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_SERVICE_KEY;
+    vi.resetModules();
+    handler = require("../api/products.js");
+    const res = mockRes();
+    await handler({ method: "GET", headers: {} }, res);
+    expect(res.status).toHaveBeenCalledWith(503);
+  });
 });

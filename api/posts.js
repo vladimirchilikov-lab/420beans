@@ -158,7 +158,7 @@ async function renderArticleHtml(req, res) {
   return htmlResponse(res, 200, html);
 }
 
-module.exports = async (req, res) => {
+async function handleRequest(req, res) {
   // /sitemap.xml -> /api/posts?sitemap=1 (see vercel.json).
   // Kept here on purpose: adding a separate function would exceed the Hobby
   // 12-function limit. Sitemap output is public data only, no auth involved.
@@ -475,6 +475,7 @@ module.exports = async (req, res) => {
       .select('id')
       .eq('slug', safeSlug)
       .eq('locale', locale)
+      .is('deleted_at', null)
       .limit(1)
       .single();
     if (existingSlug) {
@@ -569,7 +570,8 @@ module.exports = async (req, res) => {
           source_type: s.source_type,
         };
       });
-      await supabaseSrv.from('post_sources').insert(sourcesToInsert);
+      const { error: sourcesInsertError } = await supabaseSrv.from('post_sources').insert(sourcesToInsert);
+      if (sourcesInsertError) console.error('post_sources insert error (POST):', sourcesInsertError.message || sourcesInsertError);
     }
 
     return res.status(201).json({ post: toAdminPost(data, { single: true }), sources_saved: safeSources.length || 0 });
@@ -708,6 +710,7 @@ module.exports = async (req, res) => {
         .eq('slug', effectiveSlug)
         .eq('locale', effectiveLocaleForSlug)
         .neq('id', postId || postData.id)
+        .is('deleted_at', null)
         .limit(1)
         .maybeSingle();
       if (slugConflict) return res.status(409).json({ error: 'A post with this slug already exists in the same language' });
@@ -790,6 +793,7 @@ module.exports = async (req, res) => {
     const nowIso = new Date().toISOString();
 
     // explicit safe actions map to status (no auto-publish)
+    if (actionName === 'publish') newStatus = 'published';
     if (actionName === 'unpublish') newStatus = 'draft';
     if (actionName === 'schedule') newStatus = 'scheduled';
     if (actionName === 'archive') newStatus = 'archived';
@@ -812,6 +816,7 @@ module.exports = async (req, res) => {
       if (!authz.ok) return res.status(authz.status || 403).json({ error: authz.error });
     }
     if (actionName === 'restore') safeUpdates.deleted_at = null;
+    if (actionName === 'soft_delete') safeUpdates.deleted_at = nowIso;
 
     // (publish sensitive check happens above via requireRole when transitioning to published)
 
@@ -880,7 +885,8 @@ module.exports = async (req, res) => {
           }))
           .filter(s => s.source_url && isSafeUrl(s.source_url));
         if (sourcesToInsert.length > 0) {
-          await supabaseSrv.from('post_sources').insert(sourcesToInsert);
+          const { error: sourcesInsertError } = await supabaseSrv.from('post_sources').insert(sourcesToInsert);
+          if (sourcesInsertError) console.error('post_sources insert error (PUT):', sourcesInsertError.message || sourcesInsertError);
         }
       }
     }
@@ -952,4 +958,17 @@ module.exports = async (req, res) => {
   }
 
   return res.status(405).json({ error: 'Method not allowed' });
+}
+
+module.exports = async (req, res) => {
+  try {
+    return await handleRequest(req, res);
+  } catch (err) {
+    console.error('Posts API unexpected error:', err && err.message ? err.message : err);
+    if (res.headersSent) {
+      try { res.end(); } catch (_) {}
+      return;
+    }
+    return res.status(500).json({ error: 'Internal server error' });
+  }
 };

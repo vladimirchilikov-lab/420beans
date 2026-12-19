@@ -6,7 +6,7 @@ let __verifyTokenFn = null;
 function verifyToken(token) { __calls.push(token); if (__verifyTokenFn) return __verifyTokenFn(token); return __valid; }
 
 module.exports = {
-  isConfigured() { return true; },
+  isConfigured() { return !!process.env.ADMIN_PASSWORD; },
   checkPassword() { return true; },
   createToken() { return "test-token"; },
   verifyToken,
