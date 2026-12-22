@@ -439,6 +439,18 @@ nav.scrolled {
   aspect-ratio: 3/4; position: relative; overflow: hidden;
   display: flex; align-items: center; justify-content: center;
 }
+.product-visual .product-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  display: block;
+  padding: 14px;
+  box-sizing: border-box;
+}
+.product-visual:has(> .product-img) {
+  background: #efe9e1;
+}
 .bag-1 { background: linear-gradient(160deg, #1A0E08 0%, #2C1810 50%, #3D2314 100%); }
 .bag-2 { background: linear-gradient(160deg, #2A1F3D 0%, #1A1228 50%, #3D2A5C 100%); }
 .bag-3 { background: linear-gradient(160deg, #1C2A1A 0%, #0F1E0D 50%, #2A3D27 100%); }
