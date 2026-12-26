@@ -111,7 +111,7 @@ const PRODUCT_READ_COLUMNS = [
   ...EXTENDED_COLUMNS,
 ];
 const ORDER_READ_COLUMNS = [
-  'id', 'created_at', 'status', 'total', 'customer_email', 'items', 'stripe_session_id',
+  'id', 'created_at', 'status', 'total', 'user_email', 'items', 'stripe_session_id',
 ];
 const SENSITIVE_KEYS = new Set(['password_hash', 'password', 'secret', 'service_role_key', 'supabase_service_key', 'token', 'access_token', 'refresh_token']);
 

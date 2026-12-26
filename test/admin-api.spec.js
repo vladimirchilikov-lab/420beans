@@ -144,18 +144,18 @@ describe("Admin API hardening", () => {
 
   it("orders.list uses explicit allowlist and does not expose sensitive fields (A1.7)", async () => {
     const chain = buildChain();
-    chain.limit.mockResolvedValueOnce({ data: [{ id: 'o1', status: 'paid', total: 1000, customer_email: 'a@b.c', password_hash: 'SECRET', refresh_token: 'rt' }], error: null });
+    chain.limit.mockResolvedValueOnce({ data: [{ id: 'o1', status: 'paid', total: 1000, user_email: 'a@b.c', password_hash: 'SECRET', refresh_token: 'rt' }], error: null });
     setRoleClient(chain, { role: "editor" });
     const res = mockRes();
     await handler({ method: "POST", headers: { authorization: "Bearer jwt" }, body: { action: "orders.list" } }, res);
     expect(res.status).toHaveBeenCalledWith(200);
     const selects = chain.select.mock.calls.map(c => c[0]);
     expect(selects.some(v => v === '*')).toBe(false);
-    expect(selects.some(v => typeof v === 'string' && v.includes('customer_email') && v.includes('stripe_session_id'))).toBe(true);
+    expect(selects.some(v => typeof v === 'string' && v.includes('user_email') && v.includes('stripe_session_id'))).toBe(true);
     const payload = res.json.mock.calls[0][0];
     expect(payload.orders[0].password_hash).toBeUndefined();
     expect(payload.orders[0].refresh_token).toBeUndefined();
-    expect(payload.orders[0].customer_email).toBe('a@b.c');
+    expect(payload.orders[0].user_email).toBe('a@b.c');
   });
 
   it("HMAC compat can read products.list but cannot perform restricted orders.list (A1.8)", async () => {

@@ -75,7 +75,7 @@ module.exports = async (req, res) => {
             } catch (_) {}
             await supabase.from('orders').insert([{
               stripe_session_id: session.id,
-              customer_email: session.customer_details?.email || session.customer_email || 'unknown',
+              user_email: session.customer_details?.email || session.customer_email || 'unknown',
               total: session.amount_total,
               status: 'paid',
               items: items,

@@ -55,7 +55,7 @@ async function persistPaidOrder(supabase, session) {
     .from('orders')
     .insert([{
       stripe_session_id: session.id,
-      customer_email: session.customer_details?.email || session.customer_email || 'unknown',
+      user_email: session.customer_details?.email || session.customer_email || 'unknown',
       total: session.amount_total,
       status: 'paid',
       items: parseItems(session.metadata),
@@ -66,6 +66,14 @@ async function persistPaidOrder(supabase, session) {
     if (error.code === '23505') {
       console.log(`Webhook duplicate ignored for session ${session.id}`);
     } else {
+      // Safe diagnostics: log error code/message/details/hint, never secrets or PII
+      console.error('Webhook insert error:', {
+        code: error.code,
+        message: error.message,
+        details: error.details,
+        hint: error.hint,
+        sessionId: session.id,
+      });
       throw error;
     }
   } else {
