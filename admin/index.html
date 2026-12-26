@@ -454,8 +454,9 @@
       <div class="notice" id="blog-auth" style="margin-bottom:16px">
         <strong>Blog: staging Supabase Auth</strong>
         <div class="form-hint" style="margin:6px 0 10px">
-          Само staging. За publish/unpublish/schedule/archive/restore трябва Supabase Auth потребител +
-          active <code>admin_users</code> роля. HMAC остава за Products/Texts/Orders. Нищо не се записва в repo/logs.
+          Само staging. За publish/unpublish/schedule/archive/restore, както и за продукти, съдържание и поръчки,
+          трябва Supabase Auth потребител + active <code>admin_users</code> роля (owner/editor).
+          HMAC остава за четене на продукти/съдържание. Нищо не се записва в repo/logs.
         </div>
         <div class="form-row">
           <div class="form-group" style="margin-bottom:0">
@@ -602,7 +603,7 @@
             <div class="upload-hint"><strong>Избери снимка</strong> или провлачи тук</div>
             <div class="upload-hint" style="margin-top:4px">JPG, PNG, WEBP · автоматично се смалява до 1200px</div>
           </div>
-          <img id="image-preview" class="image-preview" style="display:none" alt="" />
+          <img id="image-preview" class="image-preview" style="display:none" alt="" onerror="window.__adminPreviewImgError(this)" />
         </div>
         <input type="hidden" id="f-image-url" />
         <div style="margin-top:8px"><button type="button" class="btn btn-secondary btn-sm" id="remove-image-btn" style="display:none" onclick="removeImage()">Премахни снимката</button></div>
@@ -788,6 +789,55 @@ alter table site_content enable row level security;`;
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
+  // ── product image URL policy (mirrors lib/product-image-url.js)
+  // https only, Supabase public products path, raster extensions only,
+  // no credentials/query/fragment/control chars. Fail closed on anything else.
+  const SAFE_PRODUCT_IMG_HOST_RE =
+    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/i;
+  const SAFE_PRODUCT_IMG_PATH_PREFIX = '/storage/v1/object/public/products/';
+  const SAFE_PRODUCT_IMG_EXT_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
+
+  function isPolicySafeProductImageUrl(url) {
+    const v = String(url === null || url === undefined ? '' : url).trim();
+    if (!v) return false;
+    if (/[\u0000-\u001f\u007f]/.test(v)) return false;
+    if (/\s/.test(v)) return false;
+    if (/^\/\//.test(v)) return false;
+    if (!/^https:\/\//i.test(v)) return false;
+    let u;
+    try { u = new URL(v); } catch (_) { return false; }
+    if (u.username || u.password) return false;
+    if (u.search || u.hash) return false;
+    if (!SAFE_PRODUCT_IMG_HOST_RE.test(u.hostname)) return false;
+    if (!u.pathname.startsWith(SAFE_PRODUCT_IMG_PATH_PREFIX)) return false;
+    if (u.pathname.includes('..') || /%2e|%2f|%5c/i.test(u.pathname) || /%00/i.test(v)) return false;
+    if (!SAFE_PRODUCT_IMG_EXT_RE.test(u.pathname)) return false;
+    return true;
+  }
+
+  // Preview error: policy-safe URL that still failed to load (e.g. missing object).
+  window.__adminPreviewImgError = function (imgEl) {
+    if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
+    imgEl.dataset.fallbackApplied = '1';
+    imgEl.onerror = null;
+    imgEl.removeAttribute('src');
+    imgEl.style.display = 'none';
+    const ph = $id('upload-placeholder');
+    if (ph) ph.style.display = 'block';
+    try { toast('Снимката не може да се зареди', 'error'); } catch (_) {}
+  };
+
+  // Product list error: replace broken img with the ☕ placeholder.
+  window.__adminProductImgError = function (imgEl) {
+    if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
+    imgEl.dataset.fallbackApplied = '1';
+    imgEl.onerror = null;
+    const div = document.createElement('div');
+    div.className = 'product-img-placeholder';
+    div.textContent = '☕';
+    imgEl.replaceWith(div);
+  };
+
   const eur = cents => '€' + ((Number(cents) || 0) / 100).toFixed(2);
 
   let toastTimer;
@@ -810,9 +860,13 @@ alter table site_content enable row level security;`;
 
   // ── api ───────────────────────────────────────────────
   async function api(action, payload = {}) {
+    // Stage A1: prefer a verified Supabase Auth session when present (needed
+    // for role-gated admin writes/orders). HMAC remains as read-only fallback.
+    const supabaseTok = await getBlogAccessToken().catch(() => sessionStorage.getItem('supabase_access_token') || '');
+    const authToken = supabaseTok || token;
     const res = await fetch('/api/admin', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + authToken },
       body: JSON.stringify({ action, ...payload })
     });
     let data = {};
@@ -859,14 +913,24 @@ alter table site_content enable row level security;`;
 
   $id('pw-input').addEventListener('keydown', e => { if (e.key === 'Enter') doLogin(); });
 
-  function logout(expired) {
-    sessionStorage.removeItem('admin_token');
-    sessionStorage.removeItem('supabase_access_token');
+  async function logout(expired) {
+    // Best-effort Supabase signOut so persisted refresh/session is invalidated when possible.
+    try {
+      if (blogSupabase && blogSupabase.auth && typeof blogSupabase.auth.signOut === 'function') {
+        await blogSupabase.auth.signOut();
+      }
+    } catch (_) {}
+    try { sessionStorage.removeItem('admin_token'); } catch (_) {}
+    try { clearLocalBlogAuthState(); } catch (_) {
+      try { sessionStorage.removeItem('supabase_access_token'); } catch (_) {}
+      try { localStorage.removeItem('beans_blog_supabase_auth'); } catch (_) {}
+    }
+    blogSupabase = null;
     token = '';
     if (expired) {
       $id('admin-screen').style.display = 'none';
       $id('login-screen').style.display = 'flex';
-      $id('login-error').textContent = 'Сесията е изтекла. Влез отново.';
+      $id('login-error').textContent = '??????? ? ???????. ???? ??????.';
     } else {
       location.reload();
     }
@@ -968,10 +1032,11 @@ alter table site_content enable row level security;`;
             const hidden = p.active === false;
             const p500 = p.price_500 || (p.price || 0) * 2;
             const p1000 = p.price_1000 || (p.price || 0) * 4;
+            const safeImgUrl = isPolicySafeProductImageUrl(p.image_url) ? p.image_url : '';
             return `
             <tr class="${hidden ? 'is-hidden' : ''}">
-              <td>${p.image_url
-                  ? `<img class="product-img" src="${esc(p.image_url)}" alt="" />`
+              <td>${safeImgUrl
+                  ? `<img class="product-img" src="${esc(safeImgUrl)}" alt="" onerror="window.__adminProductImgError(this)" />`
                   : `<div class="product-img-placeholder">☕</div>`}</td>
               <td>
                 <div style="font-weight:500">${esc(p.name)}</div>
@@ -1029,10 +1094,18 @@ alter table site_content enable row level security;`;
   function showImagePreview(url) {
     const preview = $id('image-preview');
     if (url) {
-      preview.src = url;
-      preview.style.display = 'block';
-      $id('upload-placeholder').style.display = 'none';
-      $id('remove-image-btn').style.display = 'inline-flex';
+      if (/^blob:/.test(url) || isPolicySafeProductImageUrl(url)) {
+        preview.src = url;
+        preview.style.display = 'block';
+        $id('upload-placeholder').style.display = 'none';
+        $id('remove-image-btn').style.display = 'inline-flex';
+      } else {
+        preview.removeAttribute('src');
+        preview.style.display = 'none';
+        $id('upload-placeholder').style.display = 'block';
+        $id('remove-image-btn').style.display = 'none';
+        toast('Невалидна URL на снимката', 'error');
+      }
     } else {
       preview.removeAttribute('src');
       preview.style.display = 'none';
@@ -1147,6 +1220,10 @@ alter table site_content enable row level security;`;
         toast('Качване на снимка...', 'success');
         const up = await api('image.upload', { contentType: pendingImage.contentType, data: pendingImage.data });
         image_url = up.url;
+      }
+
+      if (image_url && !isPolicySafeProductImageUrl(image_url)) {
+        throw new Error('Невалидна URL на снимката: допуснати са само https Supabase products URL адреси');
       }
 
       const product = {
@@ -1637,11 +1714,36 @@ alter table site_content enable row level security;`;
     }
   }
 
+  function clearLocalBlogAuthState() {
+    try { sessionStorage.removeItem('supabase_access_token'); } catch (_) {}
+    // Supabase client persists session under this storageKey (localStorage by default).
+    try { localStorage.removeItem('beans_blog_supabase_auth'); } catch (_) {}
+    // Defensive: remove any legacy/unprefixed copies if present.
+    try { localStorage.removeItem('supabase_access_token'); } catch (_) {}
+  }
+
   async function blogAuthLogout() {
-    try { const sb = await ensureBlogSupabase(); await sb.auth.signOut(); } catch (_) {}
-    sessionStorage.removeItem('supabase_access_token');
-    setBlogAuthStatus('Няма Supabase Auth сесия.');
-    toast('Supabase: изход успешен', 'success');
+    let signOutOk = false;
+    let signOutError = '';
+    try {
+      const sb = await ensureBlogSupabase();
+      const { error } = await sb.auth.signOut();
+      if (error) signOutError = error.message || 'signOut failed';
+      else signOutOk = true;
+    } catch (e) {
+      signOutError = (e && e.message) ? e.message : 'signOut failed';
+    } finally {
+      // Always clear local state so a stale token/session cannot be reused by the UI.
+      clearLocalBlogAuthState();
+      blogSupabase = null;
+    }
+    setBlogAuthStatus('???? Supabase Auth ?????.');
+    if (signOutOk) {
+      toast('Supabase: ????? ???????', 'success');
+    } else {
+      console.warn('Supabase signOut failed; local session cleared:', signOutError);
+      toast('Supabase: ????????? ????? ? ????????? (server signOut ?? ? ?????????)', 'error');
+    }
   }
 
   async function refreshBlogAuthStatus() {

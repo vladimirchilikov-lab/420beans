@@ -4,7 +4,7 @@ const { sanitizeText, sanitizeRichContent, isSafeUrl, hasDangerousContent } = re
 const { createPreviewToken, verifyPreviewToken } = require('../lib/preview-token');
 const { getSiteUrl } = require('../lib/site-url');
 const {
-  ALLOWED_STATUSES, requireRole, isValidScheduledAt, toPublicPost,
+  ALLOWED_STATUSES, requireRole, isSensitiveAction, isValidScheduledAt, toPublicPost,
   toAdminPost, makeRequestId, isPubliclyVisible,
 } = require('../lib/blog-workflow');
 
@@ -100,7 +100,10 @@ async function renderArticleHtml(req, res) {
   const siteUrl = getSiteUrl();
 
   if (!slug) return htmlResponse(res, 404, renderNotFoundPage(locale));
-  if (!supabaseAnon) return res.status(500).send('Internal server error');
+  if (!supabaseAnon) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(503).send('Service temporarily unavailable');
+  }
 
   let post = null;
   try {
@@ -182,25 +185,56 @@ async function handleRequest(req, res) {
 
   if (req.method === 'OPTIONS') return res.status(200).end();
 
+  // A1.18.3: default no-store for posts API JSON responses (admin/preview/mutations/errors).
+  // Public GET JSON success overrides below.
+  res.setHeader('Cache-Control', 'no-store');
+
+  const url = process.env.SUPABASE_URL || '';
+  const anonKey = process.env.SUPABASE_ANON_KEY || '';
+  const serviceKey = process.env.SUPABASE_SERVICE_KEY || '';
+  let createClient = null;
   try {
-    const createClient = getCreateClient();
-    supabaseAnon = createClient(process.env.SUPABASE_URL || '', process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_KEY || '');
-    supabaseSrv = createClient(process.env.SUPABASE_URL || '', process.env.SUPABASE_SERVICE_KEY || '');
+    createClient = getCreateClient();
   } catch (e) {
-    supabaseAnon = null;
-    supabaseSrv = null;
+    createClient = null;
+  }
+
+  supabaseAnon = null;
+  supabaseSrv = null;
+
+  if (createClient && url && anonKey) {
+    try {
+      supabaseAnon = createClient(url, anonKey);
+    } catch (e) {
+      supabaseAnon = null;
+    }
+  }
+
+  // Service-role client is created lazily and only for authenticated/admin
+  // or HMAC-verified preview paths. Public reads must never use it.
+  function ensureServiceClient() {
+    if (supabaseSrv) return supabaseSrv;
+    if (!createClient || !url || !serviceKey) return null;
+    try {
+      supabaseSrv = createClient(url, serviceKey);
+    } catch (e) {
+      supabaseSrv = null;
+    }
+    return supabaseSrv;
   }
 
   // -----------------------------------------------------
   // AUTH HELPER: Verify HMAC (temporary compatibility) OR Supabase Auth + admin_users
   // -----------------------------------------------------
   async function supabaseActorFromToken(token) {
-    if (!token || !supabaseSrv || !supabaseSrv.auth || typeof supabaseSrv.auth.getUser !== 'function') return null;
+    if (!token) return null;
+    const srv = ensureServiceClient();
+    if (!srv || !srv.auth || typeof srv.auth.getUser !== 'function') return null;
     try {
-      const { data, error } = await supabaseSrv.auth.getUser(token);
+      const { data, error } = await srv.auth.getUser(token);
       const user = data && data.user;
       if (error || !user || !user.id) return null;
-      const { data: admin } = await supabaseSrv
+      const { data: admin } = await srv
         .from('admin_users')
         .select('user_id, role, active')
         .eq('user_id', user.id)
@@ -314,7 +348,15 @@ async function handleRequest(req, res) {
     // Determine client and SELECT projection based on authorization.
     // Lists stay light; fetching one post (by slug or id) includes the body so
     // public article pages and the admin editor can render it.
-    const client = (isAdmin || isPreviewRequest) ? supabaseSrv : supabaseAnon;
+    const usesServiceRole = Boolean(isAdmin || isPreviewRequest);
+    if (usesServiceRole) {
+      if (!ensureServiceClient()) {
+        return res.status(503).json({ error: 'Service temporarily unavailable' });
+      }
+    } else if (!supabaseAnon) {
+      return res.status(503).json({ error: 'Service temporarily unavailable' });
+    }
+    const client = usesServiceRole ? supabaseSrv : supabaseAnon;
     const singleFields = 'excerpt, content';
     const sharedFields = 'id, title, locale, status, slug, cover_image_url, seo_title, seo_description, tags, published_at, created_at, updated_at, translation_group_id, scheduled_at, category, author_name, cover_alt, og_image_url';
     // Admin projection: keep CMS-operational fields; sensitive internal fields
@@ -410,6 +452,9 @@ async function handleRequest(req, res) {
         .map(p => toPublicPost(p, { single: isSingle }));
     }
 
+    if (!isAdmin && !isPreviewRequest) {
+      res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300, stale-while-revalidate=600');
+    }
     return res.status(200).json({
       posts: out,
       total: isAdmin ? (count || 0) : out.length,
@@ -428,6 +473,13 @@ async function handleRequest(req, res) {
       return res.status(401).json({ error: authErrorMessage(authResult) });
     }
     const actor = await resolveActor(authResult);
+    // Stage A1: draft creation requires a role that allows create_draft.
+    // HMAC compatibility has no verified role and is rejected here.
+    const authz = requireRole(actor, 'create_draft');
+    if (!authz.ok) return res.status(authz.status || 403).json({ error: authz.error });
+    if (!ensureServiceClient()) {
+      return res.status(503).json({ error: 'Service temporarily unavailable' });
+    }
     const requestId = makeRequestId();
 
     const {
@@ -585,6 +637,9 @@ async function handleRequest(req, res) {
     const authResult = await verifyAdminAuth();
     if (!authResult.valid) {
       return res.status(401).json({ error: authErrorMessage(authResult) });
+    }
+    if (!ensureServiceClient()) {
+      return res.status(503).json({ error: 'Service temporarily unavailable' });
     }
     const actor = await resolveActor(authResult);
     const requestId = makeRequestId();
@@ -801,7 +856,7 @@ async function handleRequest(req, res) {
 
     // sensitive action resolution (server-side; requireRole enforces verified actor+role)
     let sensitive = null;
-    if (actionName) sensitive = actionName;
+    if (isSensitiveAction(actionName)) sensitive = actionName;
     if (newStatus !== currentStatus) {
       if (newStatus === 'published') sensitive = 'publish';
       else if (newStatus === 'scheduled') sensitive = 'schedule';
@@ -811,10 +866,27 @@ async function handleRequest(req, res) {
     }
     if (actionName === 'restore') sensitive = 'restore';
     if (actionName === 'soft_delete') sensitive = 'soft_delete';
+    // Stage A1: every PUT mutates a post, so require the baseline `update`
+    // permission first (viewer/reviewer never write). Sensitive transitions
+    // additionally require their specific sensitive action permission.
+    const updateAuthz = requireRole(actor, 'update');
+    if (!updateAuthz.ok) return res.status(updateAuthz.status || 403).json({ error: updateAuthz.error });
+
     if (sensitive) {
       const authz = requireRole(actor, sensitive);
       if (!authz.ok) return res.status(authz.status || 403).json({ error: authz.error });
     }
+
+    // Stage A1: authors may only edit their own drafts — never foreign posts
+    // or published articles. Applies to every author edit path.
+    if (actor && actor.actor_role === 'author') {
+      const isDraft = String(postData.status || 'draft') === 'draft';
+      const owns = Boolean(actor.actor_id) && postData.created_by === actor.actor_id;
+      if (!isDraft || !owns) {
+        return res.status(403).json({ error: 'Authors may only edit their own drafts' });
+      }
+    }
+
     if (actionName === 'restore') safeUpdates.deleted_at = null;
     if (actionName === 'soft_delete') safeUpdates.deleted_at = nowIso;
 
@@ -857,14 +929,36 @@ async function handleRequest(req, res) {
     const auditAction = sensitive || actionName || (newStatus !== currentStatus ? 'status_change' : (updates?.autosave ? 'autosave' : 'update'));
     await recordRevision(supabaseSrv, postData, String(auditAction).slice(0,80), actor, requestId);
 
-    const { error: updateError } = await supabaseSrv
+    // A1-05: conditional update to reduce TOCTOU window. The mutation is applied
+    // only when the row still matches the state/ownership assumptions used for
+    // authorization. A concurrent change yields 409 (no silent overwrite).
+    let updateQuery = supabaseSrv
       .from('posts')
       .update(safeUpdates)
-      .eq('id', postId || postData.id);
+      .eq('id', postId || postData.id)
+      .eq('status', currentStatus);
+
+    if (actionName === 'restore') {
+      // Restore is only valid for a soft-deleted row.
+      updateQuery = updateQuery.not('deleted_at', 'is', null);
+    } else {
+      updateQuery = updateQuery.is('deleted_at', null);
+    }
+
+    // Authors may only mutate their own draft; enforce at DB condition too.
+    if (actor && actor.actor_role === 'author') {
+      if (!actor.actor_id) return res.status(403).json({ error: 'Authors may only edit their own drafts' });
+      updateQuery = updateQuery.eq('created_by', actor.actor_id).eq('status', 'draft').is('deleted_at', null);
+    }
+
+    const { data: updatedRow, error: updateError } = await updateQuery.select('id').maybeSingle();
 
     if (updateError) {
       console.error('PUT update error:', updateError);
       return res.status(500).json({ error: 'Failed to update post' });
+    }
+    if (!updatedRow) {
+      return res.status(409).json({ error: 'Post state changed; retry the update' });
     }
 
     await recordAudit(supabaseSrv, {
@@ -913,6 +1007,9 @@ async function handleRequest(req, res) {
     if (!authResult.valid) {
       return res.status(401).json({ error: authErrorMessage(authResult) });
     }
+    if (!ensureServiceClient()) {
+      return res.status(503).json({ error: 'Service temporarily unavailable' });
+    }
     const actor = await resolveActor(authResult);
     const requestId = makeRequestId();
 
@@ -942,14 +1039,20 @@ async function handleRequest(req, res) {
 
     // No hard delete. Keep revisions + audit (FK ON DELETE RESTRICT/SET NULL).
     await recordRevision(supabaseSrv, postData, 'soft_delete', actor, requestId);
-    const { error: deleteError } = await supabaseSrv
+    const { data: deletedRow, error: deleteError } = await supabaseSrv
       .from('posts')
       .update({ deleted_at: new Date().toISOString(), updated_by: actor && actor.actor_id ? actor.actor_id : null })
-      .eq('id', idParam);
+      .eq('id', idParam)
+      .is('deleted_at', null)
+      .select('id')
+      .maybeSingle();
 
     if (deleteError) {
       console.error('DELETE error:', deleteError);
       return res.status(500).json({ error: 'Failed to soft-delete post' });
+    }
+    if (!deletedRow) {
+      return res.status(409).json({ error: 'Post state changed; retry the delete' });
     }
 
     await recordAudit(supabaseSrv, { postId: idParam, actor, action: 'soft_delete', fromStatus: postData.status, toStatus: postData.status, requestId });

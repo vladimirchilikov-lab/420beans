@@ -63,6 +63,36 @@ function sanitizeSourceInput(body) {
   return { source_url, source_title, source_type };
 }
 
+async function authorizeMutationForPost(supabaseSrv, postId, actor) {
+  if (!actor || actor.mode !== 'supabase-auth' || !actor.actor_role) {
+    return { ok: false, status: 403, error: 'Verified Supabase Auth actor required' };
+  }
+
+  const { data: post, error } = await supabaseSrv
+    .from('posts')
+    .select('id, created_by, status, deleted_at')
+    .eq('id', postId)
+    .maybeSingle();
+  if (error) return { ok: false, status: 500, error: 'Failed to verify post' };
+  if (!post) return { ok: false, status: 404, error: 'Post not found' };
+
+  if (actor.actor_role === 'owner' || actor.actor_role === 'editor') {
+    return { ok: true };
+  }
+
+  if (actor.actor_role === 'author') {
+    const ownsPost = Boolean(actor.actor_id) && post.created_by === actor.actor_id;
+    const isDraft = post.status === 'draft';
+    const isNotDeleted = !post.deleted_at;
+    if (!ownsPost || !isDraft || !isNotDeleted) {
+      return { ok: false, status: 403, error: 'Authors may only manage sources on their own drafts' };
+    }
+    return { ok: true };
+  }
+
+  return { ok: false, status: 403, error: 'Forbidden' };
+}
+
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
@@ -113,9 +143,8 @@ module.exports = async (req, res) => {
     if (req.method === 'POST') {
       const postId = String(body.post_id || query.post_id || '').trim();
       if (!UUID.test(postId)) return json(res, 400, { error: 'Invalid post_id' });
-      const { data: post, error: postErr } = await supabaseSrv.from('posts').select('id').eq('id', postId).maybeSingle();
-      if (postErr) return json(res, 500, { error: 'Failed to verify post' });
-      if (!post) return json(res, 404, { error: 'Post not found' });
+      const postAuthz = await authorizeMutationForPost(supabaseSrv, postId, auth);
+      if (!postAuthz.ok) return json(res, postAuthz.status, { error: postAuthz.error });
       const src = sanitizeSourceInput(body);
       if (!src.source_url || !isSafeUrl(src.source_url)) return json(res, 400, { error: 'Valid source_url is required' });
       // Prevent exact duplicate association
@@ -148,6 +177,8 @@ module.exports = async (req, res) => {
       if (exErr) return json(res, 500, { error: 'Failed to load source' });
       if (!existing) return json(res, 404, { error: 'Source not found' });
       if (existing.post_id !== postId) return json(res, 403, { error: 'Source does not belong to this post' });
+      const postAuthz = await authorizeMutationForPost(supabaseSrv, postId, auth);
+      if (!postAuthz.ok) return json(res, postAuthz.status, { error: postAuthz.error });
 
       const updates = {};
       if (body.source_url !== undefined) {
@@ -198,6 +229,8 @@ module.exports = async (req, res) => {
       if (exErr) return json(res, 500, { error: 'Failed to load source' });
       if (!existing) return json(res, 404, { error: 'Source not found' });
       if (existing.post_id !== postId) return json(res, 403, { error: 'Source does not belong to this post' });
+      const postAuthz = await authorizeMutationForPost(supabaseSrv, postId, auth);
+      if (!postAuthz.ok) return json(res, postAuthz.status, { error: postAuthz.error });
       const { error } = await supabaseSrv
         .from('post_sources')
         .delete()

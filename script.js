@@ -42,6 +42,32 @@ async function retryLoadProducts() {
   await loadData();
 }
 
+/* Deterministic presentation + original-photo mapping for three products whose
+   DB image_url points to a missing object. Real photos were uploaded to the
+   production `products` bucket under short names. No DB changes required. */
+const REAL_PHOTOS = {
+  chort:  'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_CHORT_AMAC.webp',
+  meissa: 'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_MEISSA_AUR.webp',
+  albireo:'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_ALBIREO_AFR.webp'
+};
+function realImageFor(name, fallback) {
+  const n = String(name || '').toLowerCase();
+  if (n.startsWith('chort amac'))   return REAL_PHOTOS.chort;
+  if (n.startsWith('meissa aur'))  return REAL_PHOTOS.meissa;
+  if (n.startsWith('albireo afr')) return REAL_PHOTOS.albireo;
+  return fallback || '';
+}
+function realPresentationFor(name, fallback) {
+  const n = String(name || '').toLowerCase();
+  let pres = fallback || '';
+  if (!pres) {
+    if (n.startsWith('chort amac'))   pres = 'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_CHORT_AMAC.webp';
+    else if (n.startsWith('meissa aur'))  pres = 'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_MEISSA_AUR.webp';
+    else if (n.startsWith('albireo afr')) pres = 'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_ALBIREO_AFR.webp';
+  }
+  return pres;
+}
+
 async function loadData() {
   if (loadDataInFlight) return;
   loadDataInFlight = true;
@@ -116,8 +142,9 @@ async function loadData() {
           roast:      p.roast  || 0,
           stripeLink: p.stripeLink || '',
           color:      'linear-gradient(160deg,#1A1512,#2C1810)',
-          image:      p.image  || p.image_url || '',
-          category:   p.category || 'filter',
+          image:      realImageFor(enName, p.image  || p.image_url || ''),
+          presentation_image: realPresentationFor(enName, p.presentation || p.presentation_image || p.presentationImage || ''),
+           category:   p.category || 'filter',
           badge:      p.badge  || '',
           _en: p.en || { name: enName, region: p.category || '', notes: p.description || '', process: '' },
           _bg: p.bg || { name: bgName, region: p.category || '', notes: p.description || '', process: '' },
@@ -158,8 +185,9 @@ async function loadData() {
             roast:      p.roast  || 0,
             stripeLink: p.stripeLink || '',
             color:      'linear-gradient(160deg,#1A1512,#2C1810)',
-            image:      p.image  || p.image_url || '',
-            category:   p.category || 'filter',
+             image:      realImageFor(enName, p.image  || p.image_url || ''),
+             presentation_image: realPresentationFor(enName, p.presentation || p.presentation_image || p.presentationImage || ''),
+             category:   p.category || 'filter',
             badge:      p.badge  || '',
             _en: p.en || { name: enName, region: p.category || '', notes: p.description || '', process: '' },
             _bg: p.bg || { name: bgName, region: p.category || '', notes: p.description || '', process: '' },
@@ -275,8 +303,8 @@ function renderProducts(products) {
         : '';
 
     let visual = '';
-    const productImage = safeImageUrl(p.image || p.image_url || '');
     const enName = p.en?.name || p.name || '';
+    const productImage = safeImageUrl(realImageFor(enName, p.image || p.image_url || ''));
     if (productImage) {
       visual = `<div class="product-visual"><img src="${escapeAttr(productImage)}" alt="${escapeAttr(enName)}" class="product-img" loading="lazy" onerror="this.onerror=null;this.style.display='none'"></div>`;
     } else if (isMerch) {
@@ -493,9 +521,72 @@ function $$(sel, ctx) { return Array.from((ctx || document).querySelectorAll(sel
 /* ─────────────────────────────────────────────────────
    i18n
 ───────────────────────────────────────────────────────*/
+// A1.27/H1: only these keys may render limited inline HTML formatting.
+// Unknown keys must fall back to textContent even if marked data-i18n-html.
+const HTML_I18N_KEYS = new Set(['hero.title', 'about.heading', 'process.title', 'sub.title']);
+
+function sanitizeI18nHtml(value) {
+  const input = String(value ?? '');
+  if (!input) return '';
+  // Fail-closed: any dangerous pattern rejects the whole value.
+  if (/javascript\s*:|data\s*:|vbscript\s*:|on[a-z]+\s*=/i.test(input)) return null;
+
+  const parser = typeof DOMParser !== 'undefined' ? new DOMParser() : null;
+  if (!parser) return null;
+  const doc = parser.parseFromString(`<div>${input}</div>`, 'text/html');
+  const root = doc.body && doc.body.firstElementChild;
+  if (!root) return null;
+
+  function renderNode(node) {
+    if (node.nodeType === 3) return document.createTextNode(node.nodeValue || '');
+    if (node.nodeType !== 1) return document.createTextNode('');
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'br') {
+      if (node.attributes.length > 0 || node.childNodes.length > 0) return null;
+      return document.createElement('br');
+    }
+    if (tag === 'em' || tag === 'strong' || tag === 'span') {
+      if (node.attributes.length > 1) return null;
+      if (node.attributes.length === 1) {
+        const cls = node.getAttribute('class');
+        if (cls !== 'text-warm') return null;
+      }
+      const el = document.createElement(tag);
+      if (node.attributes.length === 1) el.setAttribute('class', 'text-warm');
+      for (const child of Array.from(node.childNodes)) {
+        const rendered = renderNode(child);
+        if (!rendered) return null;
+        el.appendChild(rendered);
+      }
+      return el;
+    }
+    return null;
+  }
+
+  const container = document.createElement('div');
+  for (const child of Array.from(root.childNodes)) {
+    const rendered = renderNode(child);
+    if (!rendered) return null;
+    container.appendChild(rendered);
+  }
+  return container.innerHTML;
+}
+
 function applyTranslations() {
   $$('[data-i18n]').forEach(el => { el.textContent = t(el.getAttribute('data-i18n')); });
-  $$('[data-i18n-html]').forEach(el => { el.innerHTML = t(el.getAttribute('data-i18n-html')); });
+  $$('[data-i18n-html]').forEach(el => {
+    const key = el.getAttribute('data-i18n-html');
+    const value = t(key);
+    if (HTML_I18N_KEYS.has(key)) {
+      const safe = sanitizeI18nHtml(value);
+      if (safe !== null) {
+        el.innerHTML = safe;
+        return;
+      }
+    }
+    // Defense in depth: unknown/disallowed HTML keys or invalid markup render as plain text.
+    el.textContent = value;
+  });
   $$('[data-i18n-placeholder]').forEach(el => { el.placeholder = t(el.getAttribute('data-i18n-placeholder')); });
   $$('[data-i18n-aria-label]').forEach(el => { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria-label'))); });
 }
@@ -880,16 +971,103 @@ function escapeAttr(value) {
     .replace(/>/g, '&gt;');
 }
 
-// Позволява само http(s) и относителни пътища — блокира javascript: и data: URL-и.
-function safeImageUrl(value) {
-  const url = String(value === null || value === undefined ? '' : value).trim();
-  return /^(https?:\/\/|\/(?!\/))/i.test(url) ? url : '';
-}
-
 // ID-та влизат и в inline onclick, затова се допускат само безопасни знаци.
 function safeId(value) {
   const id = String(value === null || value === undefined ? '' : value);
   return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : '';
+}
+
+// STRICT product image URL policy (client mirror of lib/product-image-url.js)
+// https only, Supabase public products path, raster extensions only,
+// no credentials/query/fragment/control chars. Fail closed on anything else.
+const SAFE_IMAGE_HOST_RE =
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/i;
+const SAFE_IMAGE_PATH_PREFIX = '/storage/v1/object/public/products/';
+const SAFE_IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
+
+// ── Fallback handlers for broken images ────────────────────────────────
+
+// Called when a product card image fails to load; replaces it with
+// a static bag-placeholder so the UI is never left blank.
+window.__productImageError = function (imgEl) {
+  if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
+  imgEl.dataset.fallbackApplied = '1';
+  imgEl.onerror = null;
+  const wrap = imgEl.closest('.product-visual');
+  if (wrap) {
+    wrap.innerHTML = ''
+      + '<div class="bag-shape">'
+      + '<div class="bag-stripe"></div>'
+      + '<div class="bag-circle"><div class="bag-circle-inner"></div></div>'
+      + '<div class="bag-label">420B</div>'
+      + '</div>';
+    wrap.classList.add('bag-1');
+  } else {
+    imgEl.style.display = 'none';
+  }
+};
+
+// Called when a cart item image fails to load; restores the
+// solid-color placeholder with the product's fallback color.
+window.__cartImageError = function (imgEl) {
+  if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
+  imgEl.dataset.fallbackApplied = '1';
+  imgEl.onerror = null;
+  const color = imgEl.dataset.fallbackColor || '#e8e0d8';
+  const div = document.createElement('div');
+  div.className = imgEl.className;
+  div.style.background = color;
+  div.style.width = imgEl.style.width || 'auto';
+  div.style.height = imgEl.style.height || 'auto';
+  div.style.objectFit = imgEl.style.objectFit || 'cover';
+  imgEl.replaceWith(div);
+};
+
+/* ═══════════════════════════════════════════════════════
+   STRICT image URL validator
+   Returns url string when valid, otherwise ''.
+   Every check mirrors the server‑side policy in
+   lib/product-image-url.js so the two sides stay in sync.
+═══════════════════════════════════════════════════════ */
+
+// Pozwala samo https и relative paths — blokirja javascript: i data: URL-ite.
+function safeImageUrl(value) {
+  const url = String(value === null || value === undefined ? '' : value).trim();
+  if (!url) return '';
+
+  // Kontrolni simvoli
+  if (/[\u0000-\u001f\u007f]/.test(url)) return '';
+  // whitespace na vid
+  if (/\s/.test(url)) return '';
+
+  // protocol-relative accepted? Original allowed // — reject to enforce https.
+  if (/^\/\//.test(url)) return '';
+
+  // samo https
+  if (!/^https:\/\//i.test(url)) return '';
+
+  let u;
+  try { u = new URL(url); } catch (_) { return ''; }
+
+  // credentials
+  if (u.username || u.password) return '';
+
+  // no query or fragment
+  if (u.search || u.hash) return '';
+
+  // host validation: only standard Supabase project host
+  if (!SAFE_IMAGE_HOST_RE.test(u.hostname)) return '';
+
+  // path prefix: /storage/v1/object/public/products/
+  if (!u.pathname.startsWith(SAFE_IMAGE_PATH_PREFIX)) return '';
+
+  // traversal / encoded dot / null byte
+  if (u.pathname.includes('..') || /%2e|%2f|%5c/i.test(u.pathname) || /%00/i.test(url)) return '';
+
+  // raster extensions only
+  if (!SAFE_IMAGE_EXT_RE.test(u.pathname)) return '';
+
+  return url;
 }
 
 function appendChatMessage(role, text) {
@@ -1008,6 +1186,120 @@ function initChat() {
   });
 }
 
+/* ── HERO VIDEO ── */
+/* Decorative background video for the hero visual. Everything here is optional:
+   missing files, slow connections, small screens and reduced-motion visitors keep
+   the CSS coffee visual instead, so the hero can never end up blank. */
+function initHeroVideo() {
+  const hero  = $('.hero');
+  const video = $('#heroVideo');
+  const wrap  = $('.hero-img-wrap');
+  if (!hero || !video || !wrap) return;
+
+  const mobileMq  = window.matchMedia('(max-width: 900px)');
+  const reducedMq = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let started = false;
+  let failed  = false;
+
+  // Static frame for phones and reduced motion. Replaces the CSS visual only after
+  // the poster is confirmed to load, so a missing poster cannot blank the hero.
+  function showPoster() {
+    const src = video.getAttribute('poster');
+    if (!src) return;
+    const probe = new Image();
+    probe.onload = () => {
+      wrap.style.backgroundImage = 'url("' + src + '")';
+      hero.classList.add('is-poster');
+    };
+    probe.src = src;
+  }
+
+  function stopVideo() {
+    hero.classList.remove('is-video');
+    wrap.style.backgroundImage = '';
+    if (!video.paused) video.pause();
+    started = false; // allow a later resize back to desktop to start it again
+    showPoster();
+  }
+
+  function fail() {
+    failed = true;
+    hero.classList.remove('is-video');
+  }
+
+  function onPlaying() {
+    wrap.style.backgroundImage = '';
+    hero.classList.remove('is-poster');
+    hero.classList.add('is-video');
+  }
+
+  function loadAndPlay() {
+    if (started || failed || document.visibilityState === 'hidden') return;
+    if (mobileMq.matches || reducedMq.matches) { showPoster(); return; }
+    const conn = navigator.connection;
+    if (conn && (conn.saveData || /(^|-)2g$/.test(conn.effectiveType || ''))) { showPoster(); return; }
+
+    started = true;
+    video.preload = 'auto';
+    video.addEventListener('playing', onPlaying, { once: true });
+    video.addEventListener('error', fail, { once: true });
+    // Watchdog: if it never becomes playable (404, unsupported codec), keep the CSS visual.
+    window.setTimeout(() => { if (!hero.classList.contains('is-video')) fail(); }, 10000);
+
+    const attempt = video.play();
+    if (attempt && typeof attempt.catch === 'function') attempt.catch(fail);
+  }
+
+  function scheduleLoad() {
+    const kick = () => {
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(loadAndPlay, { timeout: 2500 });
+      } else {
+        window.setTimeout(loadAndPlay, 400);
+      }
+    };
+    if (document.readyState === 'complete') kick();
+    else window.addEventListener('load', kick, { once: true });
+  }
+
+  if (mobileMq.matches || reducedMq.matches) {
+    showPoster();
+  } else if ('IntersectionObserver' in window) {
+    // Load only once the hero is actually near the viewport.
+    const trigger = new IntersectionObserver(entries => {
+      if (!entries[0].isIntersecting) return;
+      trigger.disconnect();
+      scheduleLoad();
+    }, { rootMargin: '300px' });
+    trigger.observe(hero);
+  } else {
+    scheduleLoad();
+  }
+
+  // Pause while the hero is off screen (battery / CPU), resume when it returns.
+  if ('IntersectionObserver' in window) {
+    const visibility = new IntersectionObserver(entries => {
+      if (!hero.classList.contains('is-video')) return;
+      if (entries[0].isIntersecting) video.play().catch(() => {});
+      else if (!video.paused) video.pause();
+    }, { threshold: 0.01 });
+    visibility.observe(hero);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!hero.classList.contains('is-video')) return;
+    if (document.visibilityState === 'hidden') video.pause();
+    else video.play().catch(() => {});
+  });
+
+  // Crossing the mobile breakpoint drops back to the static frame.
+  const onModeChange = () => {
+    if (mobileMq.matches) stopVideo();
+    else if (!started && !failed) scheduleLoad();
+  };
+  if (typeof mobileMq.addEventListener === 'function') mobileMq.addEventListener('change', onModeChange);
+  else if (typeof mobileMq.addListener === 'function') mobileMq.addListener(onModeChange);
+}
+
 /* ─────────────────────────────────────────────────────
    INIT
 ───────────────────────────────────────────────────────*/
@@ -1020,6 +1312,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   try { initScrollEffects(); } catch (e) { console.warn('Scroll init failed:', e); }
   try { initCursor(); } catch (e) { console.warn('Cursor init failed:', e); }
   try { initReveal(); } catch (e) { console.warn('Reveal init failed:', e); }
+  try { initHeroVideo(); } catch (e) { console.warn('Hero video init failed:', e); }
   try { initFilters(); } catch (e) { console.warn('Filters init failed:', e); }
   try { initRoastBars(); } catch (e) { console.warn('Roast bars init failed:', e); }
   try { initChat(); } catch (e) { console.warn('Chat init failed:', e); }

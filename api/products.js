@@ -1,8 +1,18 @@
 const { createClient } = require('@supabase/supabase-js');
 const { toLatin } = require('../lib/translit');
 const { rateLimit } = require('../lib/rate-limit');
+const { normalizeProductImageUrlForStorage } = require('../lib/product-image-url');
 const fs = require('fs');
 const path = require('path');
+
+// M4-S1/S1R: defensive normalization of image URLs for output only.
+// Invalid stored image => empty string. No DB mutation.
+function normalizeImageForOutput(input) {
+  const raw = (input === null || input === undefined) ? '' : String(input).slice(0, 2000);
+  if (raw.trim() === '') return '';
+  const result = normalizeProductImageUrlForStorage(raw);
+  return result.ok ? result.value : '';
+}
 
 function loadStaticProducts() {
   const productsPath = path.join(__dirname, '..', 'products.json');
@@ -13,7 +23,7 @@ function loadStaticProducts() {
     id: p.id,
     category: p.category || 'filter',
     badge: p.badge || '',
-    image: p.image || '',
+    image: normalizeImageForOutput(p.image),
     price: Math.round((p.price || 0) * 100),
     price_500: Math.round(((p.price_500 != null ? p.price_500 : (p.price || 0) * 2)) * 100),
     price_1000: Math.round(((p.price_1000 != null ? p.price_1000 : (p.price || 0) * 4)) * 100),
@@ -39,7 +49,8 @@ function mapSupabaseRow(p) {
     id: p.id,
     category: p.category || 'filter',
     badge: p.badge || '',
-    image: p.image_url || p.image || '',
+    image: normalizeImageForOutput(p.image_url || p.image || ''),
+    presentation: normalizeImageForOutput(p.presentation || p.presentation_image || p.presentationImage || ''),
     price: p.price || 0,
     price_500: p.price_500 != null ? p.price_500 : ((p.price || 0) * 2),
     price_1000: p.price_1000 != null ? p.price_1000 : ((p.price || 0) * 4),
@@ -64,6 +75,8 @@ module.exports = async (req, res) => {
   try {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+    // A1.16: default no-store; override to public only on successful catalog responses.
+    res.setHeader('Cache-Control', 'no-store');
 
     if (req.method === 'OPTIONS') {
       return res.status(200).end();
@@ -92,6 +105,7 @@ module.exports = async (req, res) => {
       }
       const products = loadStaticProducts();
       console.log('Products source: fallback (supabase not configured), count=', products.length);
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
       return res.status(200).json({ products, source: 'fallback', reason: 'not_configured' });
     }
 
@@ -100,10 +114,11 @@ module.exports = async (req, res) => {
       process.env.SUPABASE_SERVICE_KEY
     );
 
-    const { data, error } = await supabase
-      .from('products')
-      .select('*')
-      .order('created_at', { ascending: true });
+     const { data, error } = await supabase
+       .from('products')
+       .select(['id','created_at','active','sort_order','name','name_bg','description','description_bg','price','price_500','price_1000','image_url','category','region','region_bg','process','process_bg','badge','roast'].join(','))
+       .eq('active', true)
+       .order('created_at', { ascending: true });
 
     if (error) {
       // Safe diagnostic: message/code/details only, no secrets.
@@ -118,6 +133,7 @@ module.exports = async (req, res) => {
       }
       const products = loadStaticProducts();
       console.log('Products source: fallback (supabase error), count=', products.length);
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
       return res.status(200).json({ products, source: 'fallback', reason: 'supabase_error' });
     }
 
@@ -132,6 +148,7 @@ module.exports = async (req, res) => {
     const products = rows.map(mapSupabaseRow);
     console.log('Products source: supabase, count=', products.length, 'raw=', (data || []).length);
 
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, stale-while-revalidate=300');
     return res.status(200).json({ products, source: 'supabase', total: (data || []).length });
 
   } catch (err) {
@@ -149,3 +166,6 @@ module.exports = async (req, res) => {
     }
   }
 };
+
+// Test-friendly export of the output normalizer (handler stays callable).
+module.exports.normalizeImageForOutput = normalizeImageForOutput;

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 const {
   STATIC_PAGES,
@@ -8,6 +8,7 @@ const {
   renderSitemap,
   xmlEscape,
   fetchPublicPosts,
+  fetchPublicProducts,
   handleSitemap,
 } = require("../lib/sitemap.js");
 const { getSiteUrl, normalizeSiteUrl, absoluteUrl, DEFAULT_SITE_URL } = require("../lib/site-url.js");
@@ -43,12 +44,13 @@ function mockRes() {
   return res;
 }
 
-// Minimal Supabase-shaped chain: .select().is().order().limit()
+// Minimal Supabase-shaped chain: .select().is().order().eq().limit()
 function stubClient(result) {
   const chain = {
     select() { return chain; },
     is() { return chain; },
     order() { return chain; },
+    eq() { return chain; },
     limit() { return Promise.resolve(result); },
   };
   return { from: () => chain };
@@ -193,8 +195,17 @@ describe("sitemap: serialization", () => {
 });
 
 describe("sitemap: Vercel handler", () => {
+  const TEST_ANON_KEY = "test-anon-key";
+  const TEST_SERVICE_KEY = "test-service-key";
+
   beforeEach(() => {
-    process.env = { ...OLD_ENV, SITE_URL: SITE, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "srv" };
+    process.env = {
+      ...OLD_ENV,
+      SITE_URL: SITE,
+      SUPABASE_URL: "https://x.supabase.co",
+      SUPABASE_ANON_KEY: TEST_ANON_KEY,
+      SUPABASE_SERVICE_KEY: TEST_SERVICE_KEY,
+    };
   });
   afterEach(() => { process.env = OLD_ENV; });
 
@@ -243,6 +254,77 @@ describe("sitemap: Vercel handler", () => {
   });
 });
 
+describe("A1.3.1 — sitemap service-role separation", () => {
+  const TEST_ANON_KEY = "test-anon-key";
+  const TEST_SERVICE_KEY = "test-service-key";
+
+  beforeEach(() => {
+    process.env = {
+      ...OLD_ENV,
+      SITE_URL: SITE,
+      SUPABASE_URL: "https://x.supabase.co",
+      SUPABASE_ANON_KEY: TEST_ANON_KEY,
+      SUPABASE_SERVICE_KEY: TEST_SERVICE_KEY,
+    };
+  });
+  afterEach(() => { process.env = OLD_ENV; });
+
+  it("fetchPublicPosts uses only the anon key even when a service key exists", async () => {
+    const keys = [];
+    await fetchPublicPosts({
+      createClient: (url, key) => {
+        keys.push(key);
+        return stubClient({ data: [], error: null });
+      },
+    });
+    expect(keys).toEqual([TEST_ANON_KEY]);
+    expect(keys).not.toContain(TEST_SERVICE_KEY);
+  });
+
+  it("fetchPublicProducts uses only the anon key even when a service key exists", async () => {
+    const keys = [];
+    await fetchPublicProducts({
+      createClient: (url, key) => {
+        keys.push(key);
+        return stubClient({ data: [], error: null });
+      },
+    });
+    expect(keys).toEqual([TEST_ANON_KEY]);
+    expect(keys).not.toContain(TEST_SERVICE_KEY);
+  });
+
+  it("handleSitemap uses anon for both posts and products and ignores the service key", async () => {
+    const keys = [];
+    const res = mockRes();
+    await handleSitemap({ method: "GET" }, res, {
+      createClient: (url, key) => {
+        keys.push(key);
+        return stubClient({ data: [], error: null });
+      },
+    });
+    expect(keys).toEqual([TEST_ANON_KEY, TEST_ANON_KEY]);
+    expect(keys).not.toContain(TEST_SERVICE_KEY);
+    expect(res.statusCode).toBe(200);
+  });
+
+  it("missing anon key does not create a service-role client and degrades safely", async () => {
+    delete process.env.SUPABASE_ANON_KEY;
+    const createSpy = vi.fn(() => {
+      throw new Error("must not create a client");
+    });
+    expect(await fetchPublicPosts({ createClient: createSpy })).toEqual([]);
+    expect(await fetchPublicProducts({ createClient: createSpy })).toEqual([]);
+    const res = mockRes();
+    await handleSitemap({ method: "GET" }, res, { createClient: createSpy });
+
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toContain("<loc>" + SITE + "/</loc>");
+    expect(res.body).toContain("<loc>" + SITE + "/blog.html</loc>");
+    expect(res.body).not.toContain("/blog/kafe-ferma");
+  });
+});
+
 describe("sitemap — products", () => {
   it("includes real product pages at /product.html?id= with real lastmod", () => {
     const entries = buildSitemapEntries({
@@ -265,5 +347,37 @@ describe("sitemap — products", () => {
   it("skips products without an id and avoids duplicates", () => {
     const entries = buildSitemapEntries({ siteUrl: SITE, products: [{ id: "x" }, { id: "x" }, { title: "no id" }] });
     expect(entries.filter((e) => e.loc.includes("product.html?id=x"))).toHaveLength(1);
+  });
+});
+
+describe("A1-04 ? inactive products excluded from sitemap", () => {
+  beforeEach(() => {
+    process.env = { ...OLD_ENV, SITE_URL: SITE, SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon" };
+  });
+  afterEach(() => { process.env = OLD_ENV; });
+
+  it("fetchPublicProducts queries only active products", async () => {
+    const calls = [];
+    const client = {
+      from: () => {
+        const chain = {
+          select() { calls.push(["select", ...arguments]); return chain; },
+          eq() { calls.push(["eq", ...arguments]); return chain; },
+          limit() { calls.push(["limit", ...arguments]); return Promise.resolve({ data: [{ id: "p1", active: true }], error: null }); },
+        };
+        return chain;
+      },
+    };
+    const rows = await fetchPublicProducts({ createClient: () => client });
+    expect(rows).toEqual([{ id: "p1", active: true }]);
+    expect(calls).toContainEqual(["eq", "active", true]);
+  });
+
+  it("sitemap omits inactive products when only active rows are returned", async () => {
+    const res = mockRes();
+    await handleSitemap({ method: "GET" }, res, {
+      createClient: () => stubClient({ data: [{ id: "active-1", active: true, updated_at: "2026-11-01T00:00:00.000Z" }], error: null }),
+    });
+    expect(res.body).toContain("/product.html?id=active-1");
   });
 });

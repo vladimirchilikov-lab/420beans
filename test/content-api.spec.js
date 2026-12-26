@@ -11,7 +11,7 @@ const OLD_ENV = process.env;
 
 describe("Content API", () => {
   beforeEach(() => {
-    process.env = { ...OLD_ENV, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "srv" };
+    process.env = { ...OLD_ENV, SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "anon-public", SUPABASE_SERVICE_KEY: "srv-secret" };
     supabaseStub.__reset();
     vi.resetModules();
     handler = require("../api/content.js");
@@ -24,7 +24,7 @@ describe("Content API", () => {
     expect(res.status).toHaveBeenCalledWith(405);
   });
 
-  it("returns texts and settings on GET", async () => {
+  it("returns texts and settings on GET (anon key only)", async () => {
     const chain = {
       select: vi.fn().mockReturnThis(),
       in: vi.fn().mockResolvedValue({
@@ -32,7 +32,8 @@ describe("Content API", () => {
         error: null,
       }),
     };
-    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+    let seenKey = null;
+    supabaseStub.__setCreateClient((_url, key) => { seenKey = key; return { from: vi.fn(() => chain) }; });
     const res = mockRes();
     await handler({ method: "GET", headers: {} }, res);
     expect(res.status).toHaveBeenCalledWith(200);
@@ -40,11 +41,12 @@ describe("Content API", () => {
       texts: { bg: { a: "b" } },
       settings: { freeShippingThreshold: 40 },
     });
+    expect(seenKey).toBe("anon-public");
   });
 
   it("returns empty objects when Supabase is not configured", async () => {
     delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_KEY;
+    delete process.env.SUPABASE_ANON_KEY;
     const res = mockRes();
     await handler({ method: "GET", headers: {} }, res);
     expect(res.status).toHaveBeenCalledWith(200);

@@ -7,6 +7,11 @@ const adminAuthStub = require('./__stubs/admin-auth.js');
 
 const postsHandler = require('../api/posts.js');
 
+// TEST-ONLY fake values; @supabase/supabase-js is stubbed during this run.
+process.env.SUPABASE_URL = 'https://test.supabase.co';
+process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
+
 function res() {
   return {
     statusCode: 200, headers: {}, body: null,
@@ -20,13 +25,26 @@ function chain(singleData = {id:'11111111-1111-1111-1111-111111111111',status:'d
   const queue = Array.isArray(singleData) ? singleData : [singleData, singleData];
   let singleCount = 0;
   const c = {
+    __updated: null,
     select(){return c}, eq(){return c}, order(){return c}, limit(){return c}, range: async()=>({data:[],error:null,count:0}),
-    insert(v){c.insertValue=v;return c}, update(v){c.updateValue=v;return c}, delete(){return c}, is(){return c},
+    insert(v){c.insertValue=v;return c}, update(v){c.updateValue=v; c.__updated=v; return c}, delete(){return c}, is(){return c}, not(){return c},
+    maybeSingle: async()=> (c.__updated ? { data: { id: queue[0] && queue[0].id || '11111111-1111-1111-1111-111111111111' }, error: null } : { data: null, error: null }),
     single: async()=>({data:queue[Math.min(singleCount++, queue.length - 1)],error:null}),
   };
   return c;
 }
-function setClient(c) { supabaseStub.__setCreateClient(()=>({from(){return c}})); }
+function setClient(c) {
+  // Verified Supabase Auth owner (TEST stub only; no network/real user).
+  const adminUsers = {
+    select(){ return this; }, eq(){ return this; },
+    maybeSingle: async () => ({ data: { user_id: 'owner-1', role: 'owner', active: true }, error: null }),
+  };
+  supabaseStub.__setCreateClient(() => ({
+    from(table) { return table === 'admin_users' ? adminUsers : c; },
+    auth: { getUser: async () => ({ data: { user: { id: 'owner-1' } }, error: null }) },
+  }));
+  adminAuthStub.__setVerifyToken(() => false);
+}
 function auth(valid=true) { adminAuthStub.__setVerifyToken(()=>valid); }
 
 test('public GET sets UTF-8 JSON and applies rate limit', async () => {
@@ -60,6 +78,18 @@ test('POST sanitizes rich content', async () => {
   assert.equal(r.statusCode,201);
   assert.ok(!String(c.insertValue.content).includes('<script'));
   assert.ok(!String(c.insertValue.content).includes('onclick'));
+});
+
+test('PUT returns 409 when conditional update detects concurrent state change (A1-05)', async () => {
+  const c = chain();
+  c.maybeSingle = async () => ({ data: null, error: null }); // no row matched
+  c.update = (v) => { c.updateValue = v; c.__updated = v; return c; };
+  setClient(c); auth(true);
+  const r = res();
+  await postsHandler({method:'PUT',headers:{authorization:'Bearer t'},query:{id:'11111111-1111-1111-1111-111111111111'},body:{
+    title:'Good title',content:'ok',
+  }},r);
+  assert.equal(r.statusCode, 409);
 });
 
 test('PUT rejects dangerous title and sanitizes rich content', async () => {

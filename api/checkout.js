@@ -3,6 +3,7 @@ const crypto = require('crypto');
 const { createClient } = require('@supabase/supabase-js');
 const { rateLimit } = require('../lib/rate-limit');
 const { getSiteUrl } = require('../lib/site-url');
+const { normalizeProductImageUrlForStorage } = require('../lib/product-image-url');
 const fs = require('fs');
 const path = require('path');
 
@@ -54,6 +55,7 @@ module.exports = async (req, res) => {
   res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
 
@@ -93,15 +95,21 @@ module.exports = async (req, res) => {
       );
       const { data, error } = await supabase
         .from('products')
-        .select('id, name, description, price, price_500, price_1000, image_url')
-        .in('id', productIds);
+        .select('id, name, description, price, price_500, price_1000, image_url, active')
+        .in('id', productIds)
+        .eq('active', true);
       if (error) throw error;
       products = data;
     } else {
+      // Static fallback (non-production/dev only): no active flag in file.
       products = loadStaticProducts().filter(p => productIds.includes(p.id));
     }
     if (!products?.length) {
       return res.status(400).json({ error: 'Products not found' });
+    }
+    const missingIds = productIds.filter(id => !products.some(p => p && p.id === id));
+    if (missingIds.length > 0) {
+      return res.status(400).json({ error: 'One or more products are unavailable' });
     }
 
     const lineItems = cleanItems.map(item => {
@@ -111,6 +119,14 @@ module.exports = async (req, res) => {
       const unitAmount = Math.max(0, Math.round(Number(amount) || 0));
       if (!unitAmount) throw new Error(`Invalid price for ${item.id}`);
 
+      // M4-S1/S1R: only include policy-valid product images in Stripe
+      // product_data.images; invalid/empty => [] (checkout must not break).
+      let stripeImages = [];
+      if (product.image_url) {
+        const normalizedImage = normalizeProductImageUrlForStorage(String(product.image_url).slice(0, 1000));
+        if (normalizedImage.ok && normalizedImage.value) stripeImages = [normalizedImage.value];
+      }
+
       return {
         price_data: {
           currency: 'eur',
@@ -118,7 +134,7 @@ module.exports = async (req, res) => {
           product_data: {
             name: `${product.name} — ${label}`.slice(0, 120),
             description: (product.description || undefined),
-            images: product.image_url ? [String(product.image_url).slice(0, 500)] : [],
+            images: stripeImages,
           },
         },
         quantity: item.quantity,

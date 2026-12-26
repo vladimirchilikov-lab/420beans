@@ -152,6 +152,37 @@
     function getLang(){ return (localStorage.getItem('lang') || document.documentElement.lang || 'bg').toLowerCase().startsWith('bg') ? 'bg' : 'en'; }
     function tr(bg,en){ return getLang()==='bg'?bg:en; }
 
+    // STRICT product image URL policy (mirrors lib/product-image-url.js).
+    // https only, Supabase public products path, raster extensions only,
+    // no credentials/query/fragment/control chars.
+    function safeProductImageUrl(value){
+      const url = String(value===null||value===undefined ? '' : value).trim();
+      if(!url) return '';
+      if(/[\u0000-\u001f\u007f]/.test(url)) return '';
+      if(/\s/.test(url)) return '';
+      if(/^\/\//.test(url)) return '';
+      if(!/^https:\/\//i.test(url)) return '';
+      let u;
+      try { u = new URL(url); } catch(_){ return ''; }
+      if(u.username || u.password) return '';
+      if(u.search || u.hash) return '';
+      if(!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.supabase\.co$/i.test(u.hostname)) return '';
+      if(!u.pathname.startsWith('/storage/v1/object/public/products/')) return '';
+      if(u.pathname.includes('..') || /%2e|%2f|%5c/i.test(u.pathname) || /%00/i.test(url)) return '';
+      if(!/\.(jpe?g|png|webp|gif|avif)$/i.test(u.pathname)) return '';
+      return url;
+    }
+    window.__pdImageError = function (imgEl) {
+      if (!imgEl || imgEl.dataset.fallbackApplied === '1') return;
+      imgEl.dataset.fallbackApplied = '1';
+      imgEl.onerror = null;
+      const div = document.createElement('div');
+      div.style.opacity = '0.5';
+      div.style.fontSize = '13px';
+      div.textContent = '420 Beans';
+      imgEl.replaceWith(div);
+    };
+
     function render(){
       const catalog = window.CATALOG || {};
       const p = catalog[pid];
@@ -185,7 +216,16 @@
       const price = Number(p.price)||0;
       const p500 = Number(p.price_500)||price*2;
       const p1000 = Number(p.price_1000)||price*4;
-      const img = (p.image && /^(https?:\/\/|\/(?!\/))/i.test(p.image)) ? p.image : '';
+       // Deterministic presentation image mapping (no DB dependency)
+       const nameLower = String(name || '').toLowerCase();
+        let presImg = p.presentation || p.presentation_image || p.presentationImage;
+         if (!presImg) {
+           if (nameLower.startsWith('chort amac')) presImg = 'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_CHORT_AMAC.webp';
+           else if (nameLower.startsWith('meissa aur')) presImg = 'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_MEISSA_AUR.webp';
+           else if (nameLower.startsWith('albireo afr')) presImg = 'https://qgqgxlzrvltzmtpnldfx.supabase.co/storage/v1/object/public/products/420_Zarna_ALBIREO_AFR.webp';
+         }
+        const realPhoto = realImageFor(name, p.image);
+        const img = safeProductImageUrl(realPhoto) || safeProductImageUrl(presImg) || safeProductImageUrl(p.image) || '';
       crumb.textContent = name;
       document.title = name + ' — 420 Beans';
       const metaDesc = [region, notes].filter(Boolean).join(' · ') || '420 Beans specialty coffee.';
@@ -214,7 +254,7 @@
 
       root.className = '';
       root.innerHTML = '<div class="pd-grid">'+
-        '<div class="pd-image">'+(img?'<img src="'+esc(img)+'" alt="'+esc(name)+'" loading="eager">':'<div style="opacity:.5;font-size:13px">420 Beans</div>')+'</div>'+
+        '<div class="pd-image">'+(img?'<img src="'+esc(img)+'" alt="'+esc(name)+'" loading="eager" onerror="window.__pdImageError && window.__pdImageError(this)">':'<div style="opacity:.5;font-size:13px">420 Beans</div>')+'</div>'+
         '<div>'+
           (region?'<p class="pd-region">'+esc(region)+'</p>':'')+
           '<h1 class="pd-title">'+esc(name)+'</h1>'+

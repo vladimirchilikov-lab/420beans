@@ -10,8 +10,24 @@ const supabaseStub = require("./__stubs/supabase-js.js");
 const adminAuthStub = require("./__stubs/admin-auth.js");
 const VALID_POST_ID = "11111111-1111-4111-8111-111111111111";
 
+const ORIGINAL_ENV = process.env;
+const TEST_SUPABASE_ENV = {
+  SUPABASE_URL: "https://test.supabase.co",
+  SUPABASE_ANON_KEY: "test-anon-key",
+  SUPABASE_SERVICE_KEY: "test-service-key",
+  ADMIN_SESSION_SECRET: "test-secret-preview",
+};
+
+beforeEach(() => {
+  process.env = { ...ORIGINAL_ENV, ...TEST_SUPABASE_ENV };
+});
+afterEach(() => {
+  process.env = ORIGINAL_ENV;
+});
+
 function buildChain() {
-  return {
+  const chain = {
+    __updated: null,
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
     neq: vi.fn().mockReturnThis(),
@@ -21,14 +37,18 @@ function buildChain() {
     limit: vi.fn().mockReturnThis(),
     range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
     insert: vi.fn().mockReturnThis(),
-    update: vi.fn().mockReturnThis(),
+    update: vi.fn((row) => { chain.__updated = row; return chain; }),
     delete: vi.fn().mockReturnThis(),
     is: vi.fn().mockReturnThis(),
     or: vi.fn().mockReturnThis(),
     not: vi.fn().mockReturnThis(),
-    maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+    maybeSingle: vi.fn(async () => {
+      if (chain.__updated) return { data: { id: "11111111-1111-4111-8111-111111111111" }, error: null };
+      return { data: null, error: null };
+    }),
     single: vi.fn().mockResolvedValue({ data: null, error: null }),
   };
+  return chain;
 }
 
 function setClient(chain) {
@@ -37,6 +57,22 @@ function setClient(chain) {
 
 function setAuth(valid) {
   adminAuthStub.__setVerifyToken(() => valid);
+}
+
+// Configure a verified Supabase Auth admin (TEST stub only; no real client/network).
+function setVerifiedAdminClient(chain, { role = "owner", userId = "owner-1", active = true } = {}) {
+  const adminUsersChain = buildChain();
+  adminUsersChain.maybeSingle.mockResolvedValue({
+    data: active ? { user_id: userId, role, active: true } : null,
+    error: null,
+  });
+  const srv = {
+    from: vi.fn((table) => (table === "admin_users" ? adminUsersChain : chain)),
+    auth: { getUser: vi.fn(async () => ({ data: { user: { id: userId } }, error: null })) },
+  };
+  supabaseStub.__setCreateClient(() => srv);
+  adminAuthStub.__setVerifyToken(() => false); // force Supabase Auth path
+  return { srv, adminUsersChain };
 }
 
 describe("Blog API — Public GET", () => {
@@ -273,8 +309,7 @@ describe("Blog API — POST Create Post (admin only)", () => {
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: null, error: null });
     chain.single.mockResolvedValueOnce({ data: mockCreatedPost, error: null });
-    setClient(chain);
-    setAuth(true);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
@@ -303,7 +338,7 @@ describe("Blog API — POST Create Post (admin only)", () => {
   });
 
   it("rejects invalid locale", async () => {
-    setAuth(true);
+    setVerifiedAdminClient(buildChain());
 
     const res = mockRes();
     await postsHandler(
@@ -320,7 +355,7 @@ describe("Blog API — POST Create Post (admin only)", () => {
   });
 
   it("rejects invalid status value", async () => {
-    setAuth(true);
+    setVerifiedAdminClient(buildChain());
 
     const res = mockRes();
     await postsHandler(
@@ -338,11 +373,9 @@ describe("Blog API — POST Create Post (admin only)", () => {
   });
 
   it("rejects duplicate slug in same locale", async () => {
-    setAuth(true);
-
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: { id: "1", title: "Existing", slug: "dup", locale: "bg" }, error: null });
-    setClient(chain);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
@@ -359,7 +392,7 @@ describe("Blog API — POST Create Post (admin only)", () => {
   });
 
   it("validates translation_group_id UUID format", async () => {
-    setAuth(true);
+    setVerifiedAdminClient(buildChain());
 
     const res = mockRes();
     await postsHandler(
@@ -382,7 +415,6 @@ describe("Blog API — POST Create Post (admin only)", () => {
   });
 
   it("rejects duplicate locale within same translation group on POST", async () => {
-    setAuth(true);
     const chain = buildChain();
     // slug uniqueness check
     chain.single.mockResolvedValueOnce({ data: null, error: null });
@@ -390,7 +422,7 @@ describe("Blog API — POST Create Post (admin only)", () => {
     chain.maybeSingle.mockResolvedValueOnce({ data: { id: "g1", locale: "en" }, error: null });
     // locale conflict
     chain.maybeSingle.mockResolvedValueOnce({ data: { id: "existing-bg", locale: "bg" }, error: null });
-    setClient(chain);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
@@ -411,12 +443,10 @@ describe("Blog API — POST Create Post (admin only)", () => {
   });
 
   it("allows standalone post with null translation_group_id", async () => {
-    setAuth(true);
-
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: null, error: null });
     chain.single.mockResolvedValueOnce({ data: { id: "new-1", title: "Standalone", slug: "standalone", locale: "bg", translation_group_id: null, status: "draft" }, error: null });
-    setClient(chain);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
@@ -452,8 +482,7 @@ describe("Blog API — PUT Update Post (admin only)", () => {
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
     chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
-    setClient(chain);
-    setAuth(true);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
@@ -507,8 +536,7 @@ describe("Blog API — PUT Update Post (admin only)", () => {
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
     chain.single.mockResolvedValueOnce({ data: mockUpdatedPost, error: null });
-    setClient(chain);
-    setAuth(true);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
@@ -610,8 +638,7 @@ describe("Blog API — post_sources Handling", () => {
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: null, error: null });
     chain.single.mockResolvedValueOnce({ data: mockPost, error: null });
-    setClient(chain);
-    setAuth(true);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
@@ -641,8 +668,7 @@ describe("Blog API — post_sources Handling", () => {
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
     chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
-    setClient(chain);
-    setAuth(true);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler({
@@ -659,8 +685,7 @@ describe("Blog API — post_sources Handling", () => {
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
     chain.single.mockResolvedValueOnce({ data: { id: "1", locale: "bg" }, error: null });
-    setClient(chain);
-    setAuth(true);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler({
@@ -714,18 +739,17 @@ describe("Blog API — Email spoofing resistance", () => {
     adminAuthStub.__reset();
   });
 
-  it("client-supplied email does not affect access — HMAC token is sole authorization", async () => {
+  it("client-supplied email does not affect access — verified Supabase actor is authoritative", async () => {
     const chain = buildChain();
     chain.single.mockResolvedValueOnce({ data: null, error: null });
     chain.single.mockResolvedValueOnce({ data: { id: "1", title: "Test", slug: "test-spoof", locale: "bg" }, error: null });
-    setClient(chain);
-    setAuth(true);
+    setVerifiedAdminClient(chain);
 
     const res = mockRes();
     await postsHandler(
       {
         method: "POST",
-        headers: { authorization: "Bearer valid-hmac-token" },
+        headers: { authorization: "Bearer verified-jwt" },
         body: { title: "Test", slug: "test-spoof", locale: "bg", email: "any-email@example.com", content: "Content" },
       },
       res
@@ -771,6 +795,7 @@ describe("Blog API — Sprint 10B corrections", () => {
 
   function mockSrv(extra = {}) {
     const chain = {
+      __updated: null,
       select: vi.fn().mockReturnThis(),
       eq: vi.fn().mockReturnThis(),
       neq: vi.fn().mockReturnThis(),
@@ -780,12 +805,15 @@ describe("Blog API — Sprint 10B corrections", () => {
       limit: vi.fn().mockReturnThis(),
       single: vi.fn().mockResolvedValue({ data: extra.single || null, error: null }),
       insert: vi.fn().mockReturnThis(),
-      update: vi.fn().mockReturnThis(),
+      update: vi.fn((row) => { chain.__updated = row; return chain; }),
       delete: vi.fn().mockReturnThis(),
       is: vi.fn().mockReturnThis(),
       or: vi.fn().mockReturnThis(),
       not: vi.fn().mockReturnThis(),
-      maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
+      maybeSingle: vi.fn(async () => {
+        if (chain.__updated) return { data: { id: (extra.single && extra.single.id) || PID }, error: null };
+        return { data: null, error: null };
+      }),
       ...extra.from,
     };
     const srv = { from: vi.fn((table) => chain) };
@@ -854,6 +882,7 @@ describe("Blog API — Sprint 10B corrections", () => {
   it("empty tags normalize to []", async () => {
     const srv = mockSrv();
     setAuthSprint10B(true);
+    setVerifiedOwner(srv);
     const res = mockRes();
     await postsHandler({ method: "POST", headers: { authorization: "Bearer t" }, query: {}, body: { title: "t", slug: "s", locale: "bg", tags: [] } }, res);
     const insert = srv.from("posts").insert.mock.calls[0]?.[0] || {};
@@ -863,6 +892,7 @@ describe("Blog API — Sprint 10B corrections", () => {
   it("whitespace-only tags are removed", async () => {
     const srv = mockSrv();
     setAuthSprint10B(true);
+    setVerifiedOwner(srv);
     const res = mockRes();
     await postsHandler({ method: "POST", headers: { authorization: "Bearer t" }, query: {}, body: { title: "t", slug: "s", locale: "bg", tags: ["", "  ", "a", ""] } }, res);
     const insert = srv.from("posts").insert.mock.calls[0]?.[0] || {};
@@ -872,6 +902,7 @@ describe("Blog API — Sprint 10B corrections", () => {
   it("valid tags are trimmed and preserved", async () => {
     const srv = mockSrv();
     setAuthSprint10B(true);
+    setVerifiedOwner(srv);
     const res = mockRes();
     await postsHandler({ method: "POST", headers: { authorization: "Bearer t" }, query: {}, body: { title: "t", slug: "s", locale: "bg", tags: [" a ", "b", "c"] } }, res);
     const insert = srv.from("posts").insert.mock.calls[0]?.[0] || {};
@@ -976,7 +1007,7 @@ describe("Blog API — Sprint 10B corrections", () => {
     // slug conflict check returns no other post
     srv.from("posts").maybeSingle.mockResolvedValueOnce({ data: null, error: null });
     // update ok
-    srv.from("posts").update.mockReturnThis();
+    srv.from("posts").update.mockImplementation((row) => { srv.from("posts").__updated = row; return srv.from("posts"); });
     srv.from("posts").eq.mockReturnThis();
     srv.from("posts").single.mockResolvedValueOnce({ data: { id: PID, status: "draft", locale: "bg", slug: "same-slug", title: "T" }, error: null });
     const res = await callPUT(srv, { slug: "same-slug", title: "T" });
@@ -1126,11 +1157,14 @@ describe("Sprint 06I - HMAC compat boundaries and sensitive action gating", () =
     chain.single.mockResolvedValue({ data: singleData, error: null });
     chain.range.mockResolvedValue({ data: [], error: null, count: 0 });
     chain.insert.mockResolvedValue({ data: null, error: null });
-    chain.update.mockReturnThis();
+    chain.update.mockImplementation((row) => { chain.__updated = row; return chain; });
     chain.delete.mockReturnThis();
     chain.eq.mockReturnThis();
     chain.select.mockReturnThis();
-    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    chain.maybeSingle.mockImplementation(async () => {
+      if (chain.__updated) return { data: { id: (singleData && singleData.id) || PID }, error: null };
+      return { data: null, error: null };
+    });
     const srv = { from: vi.fn(() => chain), auth: { getUser: vi.fn(async () => ({ data: { user: null }, error: { message: 'bad' } })) } };
     supabaseStub.__setCreateClient(() => srv);
     return { srv, chain };
@@ -1209,8 +1243,12 @@ describe("Sprint 06I - Supabase Auth RBAC and mutation boundaries", () => {
     chain.single.mockResolvedValue({ data: defaultPost, error: null });
     chain.range.mockResolvedValue({ data: [defaultPost], error: null, count: 1 });
     chain.insert.mockImplementation((row) => { chain.__inserted = row; return chain; });
-    chain.update.mockImplementation((row) => { chain.__updated = row; return chain; });
-    chain.maybeSingle.mockResolvedValue({ data: null, error: null });
+    chain.update.mockImplementation((row) => { chain.__updated = row; chain.__updateMode = true; return chain; });
+    chain.select.mockImplementation(() => chain);
+    chain.maybeSingle.mockImplementation(async () => {
+      if (chain.__updateMode || chain.__updated) { chain.__updateMode = false; return { data: { id: (defaultPost && defaultPost.id) || PID }, error: null }; }
+      return { data: null, error: null };
+    });
 
     const adminUsersChain = buildChain();
     adminUsersChain.maybeSingle.mockResolvedValue({
@@ -1335,15 +1373,12 @@ describe("Sprint 06I - Supabase Auth RBAC and mutation boundaries", () => {
 });
 
 describe("Blog API — Preview token (stateless signed)", () => {
-  const PID = "11111111-1111-1111-1111-111111111111";
-  const OLD_ENV = process.env;
+  const PID = "11111111-1111-4111-8111-111111111111";
 
   beforeEach(() => {
-    process.env = { ...OLD_ENV, ADMIN_SESSION_SECRET: "test-secret-preview" };
     supabaseStub.__reset();
     adminAuthStub.__reset();
   });
-  afterEach(() => { process.env = OLD_ENV; });
 
   function setupSupabaseAuth({ role = 'owner', userId = 'u1', active = true } = {}) {
     const chain = buildChain();
@@ -1426,5 +1461,190 @@ describe("Blog API — Preview token (stateless signed)", () => {
     const res = mockRes();
     await postsHandler({ method: "GET", headers: {}, query: { id: PID, preview: token }, body: undefined }, res);
     expect(res.status).toHaveBeenCalledWith(401);
+  });
+});
+
+describe("A1.3.1 — posts service-role separation", () => {
+  beforeEach(() => {
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+
+  function setupDistinctClients({ serviceChain = buildChain(), role = "owner", userId = "owner-1", active = true } = {}) {
+    const anonChain = buildChain();
+    const anonClient = {
+      from: vi.fn(() => anonChain),
+      auth: { getUser: vi.fn(async () => ({ data: { user: null }, error: { message: "anon auth not allowed" } })) },
+    };
+    const adminUsersChain = buildChain();
+    adminUsersChain.maybeSingle.mockResolvedValue({
+      data: active ? { user_id: userId, role, active: true } : null,
+      error: null,
+    });
+    const serviceClient = {
+      from: vi.fn((table) => (table === "admin_users" ? adminUsersChain : serviceChain)),
+      auth: { getUser: vi.fn(async () => ({ data: { user: { id: userId } }, error: null })) },
+    };
+    supabaseStub.__setCreateClient((url, key) => {
+      if (key === TEST_SUPABASE_ENV.SUPABASE_ANON_KEY) return anonClient;
+      if (key === TEST_SUPABASE_ENV.SUPABASE_SERVICE_KEY) return serviceClient;
+      throw new Error("unexpected Supabase key");
+    });
+    adminAuthStub.__setVerifyToken(() => false);
+    return { anonClient, anonChain, serviceClient, serviceChain, adminUsersChain };
+  }
+
+  it("public GET uses the anon key when both anon and service keys are configured", async () => {
+    const { anonClient, anonChain, serviceClient } = setupDistinctClients();
+    anonChain.range.mockResolvedValueOnce({
+      data: [{ id: "1", title: "Published", locale: "bg", status: "published", slug: "published" }],
+      error: null,
+      count: 1,
+    });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: {}, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(anonClient.from).toHaveBeenCalledWith("posts");
+    expect(serviceClient.from).not.toHaveBeenCalled();
+    expect(supabaseStub.__getCalls().map((c) => c.key)).toEqual(["<anon>"]);
+  });
+
+  it("public GET does not fall back to service-role when anon key is missing", async () => {
+    delete process.env.SUPABASE_ANON_KEY;
+    const { serviceClient } = setupDistinctClients();
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: {}, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith({ error: "Service temporarily unavailable" });
+    expect(serviceClient.from).not.toHaveBeenCalled();
+    expect(supabaseStub.__getCalls().map((c) => c.key)).toEqual([]);
+  });
+
+  it("public GET returns a controlled 503 when Supabase config is missing", async () => {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_KEY;
+    const createSpy = vi.fn();
+    supabaseStub.__setCreateClient(createSpy);
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: {}, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(createSpy).not.toHaveBeenCalled();
+    const payload = res.json.mock.calls[0][0];
+    expect(payload).toEqual({ error: "Service temporarily unavailable" });
+    expect(JSON.stringify(payload)).not.toMatch(/SUPABASE|stack|key/i);
+  });
+
+  it("admin GET uses the service-role client after Supabase Auth authorization", async () => {
+    const serviceChain = buildChain();
+    serviceChain.range.mockResolvedValueOnce({
+      data: [{ id: VALID_POST_ID, title: "Draft", locale: "bg", status: "draft", slug: "draft" }],
+      error: null,
+      count: 1,
+    });
+    const { anonClient, serviceClient } = setupDistinctClients({ serviceChain });
+    const res = mockRes();
+    await postsHandler({
+      method: "GET",
+      headers: { authorization: "Bearer jwt" },
+      query: { status: "all" },
+      body: undefined,
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(serviceClient.from).toHaveBeenCalledWith("admin_users");
+    expect(serviceClient.from).toHaveBeenCalledWith("posts");
+    expect(anonClient.from).not.toHaveBeenCalled();
+  });
+
+  it("admin POST uses the service-role client after role authorization", async () => {
+    const serviceChain = buildChain();
+    serviceChain.single.mockResolvedValueOnce({ data: null, error: null });
+    serviceChain.single.mockResolvedValueOnce({
+      data: { id: VALID_POST_ID, title: "New", slug: "new-post", locale: "bg", status: "draft", translation_group_id: null },
+      error: null,
+    });
+    const { anonClient, serviceClient } = setupDistinctClients({ serviceChain });
+    const res = mockRes();
+    await postsHandler({
+      method: "POST",
+      headers: { authorization: "Bearer jwt" },
+      body: { title: "New", slug: "new-post", locale: "bg", content: "Body" },
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(201);
+    expect(serviceClient.from).toHaveBeenCalledWith("posts");
+    expect(anonClient.from).not.toHaveBeenCalled();
+  });
+
+  it("protected admin GET returns a controlled 503 without a service key", async () => {
+    delete process.env.SUPABASE_SERVICE_KEY;
+    adminAuthStub.__setVerifyToken(() => true); // HMAC-compatible admin
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => buildChain()) }));
+    const res = mockRes();
+    await postsHandler({
+      method: "GET",
+      headers: { authorization: "Bearer admin-token" },
+      query: { status: "all" },
+      body: undefined,
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith({ error: "Service temporarily unavailable" });
+    expect(supabaseStub.__getCalls().some((c) => c.key === "<service>" || c.key === "<missing>")).toBe(false);
+  });
+
+  it("valid preview token uses the service-role path", async () => {
+    const PID = VALID_POST_ID;
+    const serviceChain = buildChain();
+    const { anonClient, serviceClient } = setupDistinctClients({ serviceChain });
+    const tokenRes = mockRes();
+    await postsHandler({
+      method: "GET",
+      headers: { authorization: "Bearer jwt" },
+      query: { action: "preview_token", id: PID },
+      body: undefined,
+    }, tokenRes);
+    expect(tokenRes.status).toHaveBeenCalledWith(200);
+    const token = tokenRes.json.mock.calls[0][0].preview_token;
+
+    serviceClient.from.mockClear();
+    anonClient.from.mockClear();
+    serviceChain.range.mockResolvedValueOnce({
+      data: [{
+        id: PID, status: "draft", title: "Draft", slug: "draft", locale: "bg",
+        content: "<p>preview</p>", excerpt: "e", published_at: null,
+        scheduled_at: null, deleted_at: null, translation_group_id: null,
+      }],
+      error: null,
+      count: 1,
+    });
+    const res = mockRes();
+    await postsHandler({ method: "GET", headers: {}, query: { id: PID, preview: token }, body: undefined }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(serviceClient.from).toHaveBeenCalledWith("posts");
+    expect(anonClient.from).not.toHaveBeenCalled();
+    const post = res.json.mock.calls[0][0].posts[0];
+    expect(post.title).toBe("Draft");
+    expect(post.content).toBe("<p>preview</p>");
+  });
+
+  it("invalid preview token does not reach service-role preview data", async () => {
+    const { anonClient, serviceClient } = setupDistinctClients();
+    const res = mockRes();
+    await postsHandler({
+      method: "GET",
+      headers: {},
+      query: { id: VALID_POST_ID, preview: "bad.token" },
+      body: undefined,
+    }, res);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(serviceClient.from).not.toHaveBeenCalled();
+    expect(anonClient.from).not.toHaveBeenCalled();
   });
 });

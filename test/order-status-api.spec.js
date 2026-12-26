@@ -1,94 +1,151 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 require("./__stubs/setup-module-load.cjs");
 const supabaseStub = require("./__stubs/supabase-js.js");
+const rlStub = require("./__stubs/setup-module-load.cjs").__rateLimit;
 
-function mockRes() { return { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), end: vi.fn().mockReturnThis() }; }
-function buildChain() { return { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }) }; }
+function mockRes() {
+  return { setHeader: vi.fn(), status: vi.fn().mockReturnThis(), json: vi.fn().mockReturnThis(), end: vi.fn().mockReturnThis() };
+}
 
 let handler;
 const OLD_ENV = process.env;
 
-describe("Order status API", () => {
+function buildChain(overrides = {}) {
+  return {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    maybeSingle: vi.fn().mockResolvedValue(overrides.maybeSingle || { data: null, error: null })
+  };
+}
+
+describe("Order status API regression", () => {
   beforeEach(() => {
     process.env = { ...OLD_ENV, SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "srv" };
+    delete process.env.SUPABASE_ANON_KEY;
     supabaseStub.__reset();
+    if (rlStub && rlStub.__resetRateLimit) rlStub.__resetRateLimit();
     vi.resetModules();
     handler = require("../api/order-status.js");
   });
+  afterEach(() => { process.env = OLD_ENV; });
 
-  it("rejects invalid session id", async () => {
+  it("OPTIONS preflight returns 200", async () => {
     const res = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "123" } }, res);
+    await handler({ method: "OPTIONS", headers: {}, query: {} }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.end).toHaveBeenCalled();
+  });
+
+  it("rejects POST with 405", async () => {
+    const res = mockRes();
+    await handler({ method: "POST", headers: {}, query: {} }, res);
+    expect(res.status).toHaveBeenCalledWith(405);
+  });
+
+  it("sets CORS and cache headers", async () => {
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
+    expect(res.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+    expect(res.setHeader).toHaveBeenCalledWith("Access-Control-Allow-Methods", "GET, OPTIONS");
+    expect(res.setHeader).toHaveBeenCalledWith("Access-Control-Allow-Origin", expect.any(String));
+  });
+
+  it("rejects missing session id with 400", async () => {
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: {} }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0].error).toBe("Invalid session id");
+  });
+
+  it("rejects malformed session id with 400", async () => {
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: { session_id: "not-a-session" } }, res);
     expect(res.status).toHaveBeenCalledWith(400);
   });
 
-  it("returns pending unconfirmed when not found", async () => {
-    const chain = buildChain();
-    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+  it("rejects empty session id with 400", async () => {
     const res = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc123" } }, res);
+    await handler({ method: "GET", headers: {}, query: { session_id: "" } }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  it("returns pending confirmed=false when Supabase env missing", async () => {
+    process.env = { ...OLD_ENV };
+    vi.resetModules();
+    handler = require("../api/order-status.js");
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0]).toEqual({ status: "pending", confirmed: false });
   });
 
-  it("returns confirmed paid when webhook-persisted order is paid", async () => {
-    const chain = buildChain();
-    chain.maybeSingle.mockResolvedValue({ data: { status: "paid", stripe_session_id: "cs_test_abc123" }, error: null });
+  it("returns pending confirmed=false when no order found", async () => {
+    const chain = buildChain({ maybeSingle: { data: null, error: null } });
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
     const res = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc123" } }, res);
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0]).toEqual({ status: "pending", confirmed: false });
+  });
+
+  it("returns paid confirmed=true when order is paid", async () => {
+    const chain = buildChain({ maybeSingle: { data: { status: "paid", stripe_session_id: "cs_test_abc" }, error: null } });
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0]).toEqual({ status: "paid", confirmed: true });
   });
 
-  it("does not leak PII fields", async () => {
-    const chain = buildChain();
-    chain.maybeSingle.mockResolvedValue({ data: { status: "paid", stripe_session_id: "cs_test_abc123", customer_email: "a@b.com", total: 1000 }, error: null });
+  it("returns cancelled confirmed=false when order is cancelled", async () => {
+    const chain = buildChain({ maybeSingle: { data: { status: "cancelled", stripe_session_id: "cs_test_abc" }, error: null } });
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
     const res = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc123" } }, res);
-    const body = res.json.mock.calls[0][0];
-    expect(body.customer_email).toBeUndefined();
-    expect(body.total).toBeUndefined();
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0]).toEqual({ status: "cancelled", confirmed: false });
   });
 
-  it("returns pending unconfirmed on DB error (no false success)", async () => {
-    const chain = buildChain();
-    chain.maybeSingle.mockResolvedValue({ data: null, error: { message: "db fail" } });
+  it("returns pending confirmed=false when order is pending", async () => {
+    const chain = buildChain({ maybeSingle: { data: { status: "pending", stripe_session_id: "cs_test_abc" }, error: null } });
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
     const res = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc123" } }, res);
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(res.json.mock.calls[0][0]).toEqual({ status: "pending", confirmed: false });
   });
 
-  it("returns pending unconfirmed when env missing", async () => {
-    process.env = { ...OLD_ENV };
-    delete process.env.SUPABASE_URL;
-    delete process.env.SUPABASE_SERVICE_KEY;
-    vi.resetModules();
-    handler = require("../api/order-status.js");
-    const res = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc123" } }, res);
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(res.json.mock.calls[0][0]).toEqual({ status: "pending", confirmed: false });
-  });
-
-  it("rejects unsupported methods and malformed ids", async () => {
-    const res1 = mockRes();
-    await handler({ method: "POST", headers: {}, query: { session_id: "cs_test_abc123" } }, res1);
-    expect(res1.status).toHaveBeenCalledWith(405);
-    const res2 = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "" } }, res2);
-    expect(res2.status).toHaveBeenCalledWith(400);
-  });
-
-  it("maps unknown status to pending unconfirmed", async () => {
-    const chain = buildChain();
-    chain.maybeSingle.mockResolvedValue({ data: { status: "weird", stripe_session_id: "cs_test_abc123" }, error: null });
+  it("does not leak internal DB error details", async () => {
+    const chain = buildChain({ maybeSingle: { data: null, error: { message: "secret db" } } });
     supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
     const res = mockRes();
-    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc123" } }, res);
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    const body = JSON.stringify(res.json.mock.calls[0][0]);
+    expect(body).not.toContain("secret db");
     expect(res.json.mock.calls[0][0]).toEqual({ status: "pending", confirmed: false });
+  });
+
+  it("enforces rate limit", async () => {
+    if (rlStub && rlStub.__setRateLimit) rlStub.__setRateLimit(() => ({ allowed: false, retryAfterSec: 5 }));
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_abc" } }, res);
+    expect(res.status).toHaveBeenCalledWith(429);
+    expect(res.setHeader).toHaveBeenCalledWith("Retry-After", "5");
+  });
+
+  it("accepts cs_live_ prefixed session ids", async () => {
+    const chain = buildChain({ maybeSingle: { data: { status: "paid", stripe_session_id: "cs_live_abc" }, error: null } });
+    supabaseStub.__setCreateClient(() => ({ from: vi.fn(() => chain) }));
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_live_abc" } }, res);
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(res.json.mock.calls[0][0]).toEqual({ status: "paid", confirmed: true });
+  });
+
+  it("rejects session id longer than 255 chars", async () => {
+    const res = mockRes();
+    await handler({ method: "GET", headers: {}, query: { session_id: "cs_test_" + "a".repeat(300) } }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
   });
 });

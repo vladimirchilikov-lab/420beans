@@ -1,6 +1,8 @@
 const { createClient } = require('@supabase/supabase-js');
 const { isConfigured, verifyToken, bearer, parseBody } = require('../lib/admin-auth');
+const { requireRole, normalizeRole } = require('../lib/blog-workflow');
 const { rateLimit } = require('../lib/rate-limit');
+const { normalizeProductImageUrlForStorage } = require('../lib/product-image-url');
 
 const BUCKET = 'products';
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
@@ -65,12 +67,34 @@ async function verifyAdmin(req, supabase) {
           .eq('user_id', user.id)
           .eq('active', true)
           .maybeSingle();
-        if (admin && admin.active) return { ok: true, mode: 'supabase-auth', role: admin.role, userId: user.id };
+        if (admin && admin.active && normalizeRole(admin.role)) return { ok: true, mode: 'supabase-auth', role: admin.role, userId: user.id };
       }
     }
   } catch (_) {}
 
   return { ok: false, reason: 'invalid' };
+}
+
+// Stage A1 — server-verified actor only. HMAC compatibility has no verified
+// role/identity; never trust client-provided roles.
+function buildActor(auth) {
+  if (auth && auth.mode === 'supabase-auth') {
+    return { actor_id: auth.userId || null, actor_role: auth.role || null, mode: 'supabase-auth' };
+  }
+  return { actor_id: null, actor_role: null, mode: 'hmac-compat' };
+}
+
+// Write/business actions require a verified Supabase Auth actor whose role is
+// allowed by ROLE_ALLOWED (owner/editor). Read actions (init, products.list,
+// content.get) remain available to every active admin and HMAC compatibility.
+const RESTRICTED_ADMIN_ACTIONS = new Set([
+  'products.save', 'products.delete', 'content.save', 'image.upload',
+  'orders.setStatus', 'orders.list',
+]);
+
+function authorizeAction(actor, action) {
+  if (!RESTRICTED_ADMIN_ACTIONS.has(action)) return { ok: true };
+  return requireRole(actor, action);
 }
 
 /* ───────── продукти ───────── */
@@ -80,10 +104,42 @@ const EXTENDED_COLUMNS = [
   'process', 'process_bg', 'badge', 'roast', 'sort_order', 'active',
 ];
 
+// A1.7/A1.8: explicit allowlists for admin reads (no select('*'), no sensitive fields).
+const PRODUCT_READ_COLUMNS = [
+  'id', 'created_at', 'name', 'description', 'price', 'price_500', 'price_1000',
+  'image_url', 'category',
+  ...EXTENDED_COLUMNS,
+];
+const ORDER_READ_COLUMNS = [
+  'id', 'created_at', 'status', 'total', 'customer_email', 'items', 'stripe_session_id',
+];
+const SENSITIVE_KEYS = new Set(['password_hash', 'password', 'secret', 'service_role_key', 'supabase_service_key', 'token', 'access_token', 'refresh_token']);
+
+function redactSensitive(row) {
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+  const out = { ...row };
+  for (const k of Object.keys(out)) {
+    if (SENSITIVE_KEYS.has(String(k).toLowerCase())) delete out[k];
+  }
+  return out;
+}
+
 async function schemaStatus(supabase) {
   const ext = await supabase.from('products').select(EXTENDED_COLUMNS.join(',')).limit(1);
   const content = await supabase.from('site_content').select('key').limit(1);
   return { productsExtended: !ext.error, siteContent: !content.error };
+}
+
+// M4-S1/S1R: product image URL must be empty or a policy-valid
+// https Supabase public storage URL. Fail closed on invalid input.
+function normalizeImageUrlOrThrow(raw) {
+  const value = str(raw, 1000);
+  if (value === '') return '';
+  const policy = normalizeProductImageUrlForStorage(value, /* uses default env policy */ undefined);
+  if (!policy.ok) {
+    throw new HttpError(400, 'Invalid image URL. Use an https Supabase product image URL.');
+  }
+  return policy.value;
 }
 
 function buildProductPayload(input, extended) {
@@ -96,7 +152,7 @@ function buildProductPayload(input, extended) {
     price: cents(input.price, { required: true, label: 'Цена 250г' }),
     price_500: cents(input.price_500, { label: 'Цена 500г' }),
     price_1000: cents(input.price_1000, { label: 'Цена 1кг' }),
-    image_url: str(input.image_url, 1000),
+    image_url: normalizeImageUrlOrThrow(input.image_url),
     category: str(input.category, 80),
   };
 
@@ -120,13 +176,96 @@ function buildProductPayload(input, extended) {
 }
 
 async function listProducts(supabase) {
-  const { data, error } = await supabase.from('products').select('*').order('created_at', { ascending: true });
+  const { data, error } = await supabase
+    .from('products')
+    .select(PRODUCT_READ_COLUMNS.join(','))
+    .order('created_at', { ascending: true });
   if (error) throw error;
   const rows = (data || []).slice().sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  return rows;
+  return rows.map(redactSensitive);
 }
 
 /* ───────── съдържание (текстове и настройки) ───────── */
+
+// A1.27/H1: explicit content policy for site-content translation overrides.
+// Only these keys are allowed to contain limited safe inline HTML formatting.
+const HTML_TEXT_KEYS = new Set(['hero.title', 'about.heading', 'process.title', 'sub.title']);
+const ALLOWED_HTML_TAG = /^<(br\s*\/?|em|strong|span class="text-warm"|em class="text-warm"|strong class="text-warm"|\/em|\/strong|\/span)>$/i;
+const ALLOWED_TEXT_WARM_CLASS = /^text-warm$/;
+
+function validatePlainTextValue(value, key) {
+  if (/[<>]/.test(value)) {
+    throw new HttpError(400, `Plain-text translation key "${key}" must not contain HTML`);
+  }
+  return value;
+}
+
+function validateHtmlTextValue(value, key) {
+  // Fail-closed: validate the entire string as plain text plus explicitly
+  // allowed complete tag tokens. Any stray/incomplete angle bracket is rejected.
+  const stack = [];
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === '>') {
+      throw new HttpError(400, `HTML translation key "${key}" contains disallowed markup`);
+    }
+    if (ch === '<') {
+      const end = value.indexOf('>', i + 1);
+      if (end === -1) {
+        throw new HttpError(400, `HTML translation key "${key}" contains incomplete markup`);
+      }
+      const tag = value.slice(i, end + 1);
+      if (tag.includes('<', 1)) {
+        throw new HttpError(400, `HTML translation key "${key}" contains malformed markup`);
+      }
+      if (!ALLOWED_HTML_TAG.test(tag)) {
+        throw new HttpError(400, `HTML translation key "${key}" contains disallowed markup`);
+      }
+      const lower = tag.toLowerCase();
+      if (/^<br\s*\/?>$/.test(lower)) {
+        i = end;
+        continue;
+      }
+      if (/^<(span|em|strong)\s+class="text-warm">$/i.test(tag)) {
+        if (!ALLOWED_TEXT_WARM_CLASS.test('text-warm')) throw new HttpError(400, `HTML translation key "${key}" contains disallowed markup`);
+        const name = lower.match(/^<(span|em|strong)\s/)[1];
+        stack.push(name);
+        i = end;
+        continue;
+      }
+      if (/^<(em|strong)>$/i.test(tag)) {
+        stack.push(lower.replace(/[<>]/g, ''));
+        i = end;
+        continue;
+      }
+      const close = lower.match(/^<\/(em|strong|span)>$/);
+      if (close) {
+        const expected = stack.pop();
+        if (expected !== close[1]) {
+          throw new HttpError(400, `HTML translation key "${key}" contains invalid markup nesting`);
+        }
+        i = end;
+        continue;
+      }
+      throw new HttpError(400, `HTML translation key "${key}" contains disallowed markup`);
+    }
+    // Plain text character outside tags is allowed.
+  }
+  if (stack.length > 0) {
+    throw new HttpError(400, `HTML translation key "${key}" contains unclosed markup`);
+  }
+  // Reject dangerous URI/control patterns even outside tags (defense in depth).
+  if (/javascript\s*:|data\s*:|vbscript\s*:|on[a-z]+\s*=/i.test(value)) {
+    throw new HttpError(400, `HTML translation key "${key}" contains unsafe content`);
+  }
+  return value;
+}
+
+function sanitizeTextOverrideValue(key, raw) {
+  const value = String(raw).replace(/\u0000/g, '').slice(0, 2000);
+  if (HTML_TEXT_KEYS.has(key)) return validateHtmlTextValue(value, key);
+  return validatePlainTextValue(value, key);
+}
 
 function cleanTexts(value) {
   const out = { en: {}, bg: {} };
@@ -135,7 +274,7 @@ function cleanTexts(value) {
     Object.keys(map).forEach(k => {
       if (!/^[A-Za-z0-9_.]{1,60}$/.test(k)) return;
       if (typeof map[k] !== 'string') return;
-      out[lang][k] = map[k].slice(0, 2000);
+      out[lang][k] = sanitizeTextOverrideValue(k, map[k]);
     });
   });
   return out;
@@ -198,8 +337,15 @@ module.exports = async (req, res) => {
     return res.status(401).json({ error: 'unauthorized', message: 'Сесията е изтекла. Влез отново.' });
   }
 
+  // Stage A1: per-action role authorization from server-verified identity.
+  const actor = buildActor(auth);
   const body = parseBody(req);
   const action = body && typeof body.action === 'string' ? body.action : '';
+
+  const authz = authorizeAction(actor, action);
+  if (!authz.ok) {
+    return res.status(authz.status || 403).json({ error: authz.error || 'Forbidden' });
+  }
 
   try {
     switch (action) {
@@ -224,14 +370,14 @@ module.exports = async (req, res) => {
 
         let result;
         if (id) {
-          result = await supabase.from('products').update(payload).eq('id', id).select().single();
+          result = await supabase.from('products').update(payload).eq('id', id).select(PRODUCT_READ_COLUMNS.join(',')).single();
         } else {
-          result = await supabase.from('products').insert([payload]).select().single();
+          result = await supabase.from('products').insert([payload]).select(PRODUCT_READ_COLUMNS.join(',')).single();
         }
         if (result.error) throw result.error;
 
         return res.status(200).json({
-          product: result.data,
+          product: redactSensitive(result.data),
           extendedSkipped: !schema.productsExtended,
         });
       }
@@ -276,14 +422,15 @@ module.exports = async (req, res) => {
       case 'orders.list': {
         let result = await supabase
           .from('orders')
-          .select('*')
+          .select(ORDER_READ_COLUMNS.join(','))
           .order('created_at', { ascending: false })
           .limit(200);
         if (result.error) {
-          result = await supabase.from('orders').select('*').limit(200);
+          result = await supabase.from('orders').select(ORDER_READ_COLUMNS.join(',')).limit(200);
         }
         if (result.error) throw result.error;
-        return res.status(200).json({ orders: result.data || [], statuses: ORDER_STATUSES });
+        const orders = (result.data || []).map(redactSensitive);
+        return res.status(200).json({ orders, statuses: ORDER_STATUSES });
       }
 
       case 'orders.setStatus': {
@@ -319,7 +466,12 @@ module.exports = async (req, res) => {
         if (error) throw error;
 
         const { data } = supabase.storage.from(BUCKET).getPublicUrl(filename);
-        return res.status(200).json({ url: data.publicUrl });
+        const publicUrl = data && data.publicUrl;
+        const normalized = normalizeProductImageUrlForStorage(publicUrl);
+        if (!normalized.ok) {
+          return res.status(500).json({ error: 'Upload produced invalid image URL' });
+        }
+        return res.status(200).json({ url: normalized.value });
       }
 
       default:

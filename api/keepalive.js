@@ -9,6 +9,7 @@ function secretEquals(provided, expected) {
 }
 
 module.exports = async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   // Мониторинг услугите (UptimeRobot и др.) често проверяват с HEAD.
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.setHeader('Allow', 'GET, HEAD');

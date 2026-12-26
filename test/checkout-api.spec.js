@@ -127,3 +127,72 @@ describe("Checkout API", () => {
     expect(captured.customer_email).toBeUndefined();
   });
 });
+
+describe("Checkout API ? inactive/missing products (A1-04)", () => {
+  beforeEach(() => {
+    process.env = { ...OLD_ENV, STRIPE_SECRET_KEY: "sk_test_123", SITE_URL: "https://example.test", SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "srv" };
+    stripeStub.__reset();
+    vi.resetModules();
+  });
+
+  it("rejects checkout when requested product is inactive/missing from active DB results", async () => {
+    vi.doMock("@supabase/supabase-js", () => ({
+      createClient: () => ({
+        from: () => {
+          const chain = {
+            select() { return chain; },
+            in() { return chain; },
+            eq() { return Promise.resolve({ data: [], error: null }); },
+          };
+          return chain;
+        },
+      }),
+    }));
+    handler = require("../api/checkout.js");
+    let sessionCalled = false;
+    stripeStub.__setCreateSession(async () => { sessionCalled = true; return { id: "cs_test", url: "https://stripe.test/ok" }; });
+    const res = mockRes();
+    await handler({ method: "POST", headers: {}, body: { items: [{ id: "p-inactive", quantity: 1, weight: 250 }] } }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(sessionCalled).toBe(false);
+  });
+
+  it("rejects checkout when one requested product is not active", async () => {
+    vi.doMock("@supabase/supabase-js", () => ({
+      createClient: () => ({
+        from: () => {
+          const chain = {
+            select() { return chain; },
+            in() { return chain; },
+            eq() { return Promise.resolve({ data: [{ id: "p1", name: "A", description: "", price: 1000, price_500: 2000, price_1000: 4000, image_url: "", active: true }], error: null }); },
+          };
+          return chain;
+        },
+      }),
+    }));
+    handler = require("../api/checkout.js");
+    let sessionCalled = false;
+    stripeStub.__setCreateSession(async () => { sessionCalled = true; return { id: "cs_test", url: "https://stripe.test/ok" }; });
+    const res = mockRes();
+    await handler({ method: "POST", headers: {}, body: { items: [{ id: "p1", quantity: 1, weight: 250 }, { id: "p2-missing", quantity: 1, weight: 250 }] } }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(sessionCalled).toBe(false);
+  });
+
+  it("sets no-store cache headers for dynamic/checkout responses (A1.18.1)", async () => {
+    const opt = mockRes();
+    await handler({ method: "OPTIONS", headers: { origin: "https://beans420.com" } }, opt);
+    expect(opt.status).toHaveBeenCalledWith(200);
+    expect(opt.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+
+    const bad = mockRes();
+    await handler({ method: "GET", headers: { origin: "https://beans420.com" } }, bad);
+    expect(bad.status).toHaveBeenCalledWith(405);
+    expect(bad.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+
+    const badBody = mockRes();
+    await handler({ method: "POST", headers: { origin: "https://beans420.com" }, body: { cart: [] } }, badBody);
+    expect(badBody.status).toHaveBeenCalledWith(400);
+    expect(badBody.setHeader).toHaveBeenCalledWith("Cache-Control", "no-store");
+  });
+});

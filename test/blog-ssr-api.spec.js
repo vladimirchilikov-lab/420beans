@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -6,6 +6,13 @@ require("./__stubs/setup-module-load.cjs");
 const postsHandler = require("../api/posts.js");
 const supabaseStub = require("./__stubs/supabase-js.js");
 const adminAuthStub = require("./__stubs/admin-auth.js");
+
+const ORIGINAL_ENV = process.env;
+const TEST_ENV = {
+  SUPABASE_URL: "https://test.supabase.co",
+  SUPABASE_ANON_KEY: "test-anon-key",
+  SUPABASE_SERVICE_KEY: "test-service-key",
+};
 
 function makeClient(articleData, relatedData = [], translationData = []) {
   let calls = 0;
@@ -45,9 +52,11 @@ const VALID_PUBLISHED = {
 
 describe("SSR render=html — API status codes", () => {
   beforeEach(() => {
+    process.env = { ...ORIGINAL_ENV, ...TEST_ENV };
     supabaseStub.__reset();
     adminAuthStub.__reset();
   });
+  afterEach(() => { process.env = ORIGINAL_ENV; });
 
   it("returns real HTTP 404 with noindex for a nonexistent article", async () => {
     supabaseStub.__setCreateClient(() => makeClient(null));
@@ -97,5 +106,59 @@ describe("SSR render=html — API status codes", () => {
     const res = mockRenderRes();
     await postsHandler({ method: "GET", headers: {}, query: { render: "html", slug: "  " } }, res);
     expect(res.status).toHaveBeenCalledWith(404);
+  });
+});
+
+describe("A1.3.1 — SSR service-role separation", () => {
+  beforeEach(() => {
+    process.env = { ...ORIGINAL_ENV, ...TEST_ENV };
+    supabaseStub.__reset();
+    adminAuthStub.__reset();
+  });
+  afterEach(() => { process.env = ORIGINAL_ENV; });
+
+  it("SSR uses the anon key when both anon and service keys are configured", async () => {
+    const anonClient = makeClient(VALID_PUBLISHED);
+    const serviceClient = { from: vi.fn(() => makeClient(VALID_PUBLISHED)) };
+    supabaseStub.__setCreateClient((url, key) => {
+      if (key === TEST_ENV.SUPABASE_ANON_KEY) return anonClient;
+      if (key === TEST_ENV.SUPABASE_SERVICE_KEY) return serviceClient;
+      throw new Error("unexpected Supabase key");
+    });
+    const res = mockRenderRes();
+    await postsHandler({ method: "GET", headers: {}, query: { render: "html", slug: "x" } }, res);
+
+    expect(res.status).toHaveBeenCalledWith(200);
+    expect(anonClient.from).toHaveBeenCalledWith("posts");
+    expect(serviceClient.from).not.toHaveBeenCalled();
+    expect(supabaseStub.__getCalls().map((c) => c.key)).toEqual(["<anon>"]);
+  });
+
+  it("SSR does not use service-role when the anon key is missing", async () => {
+    delete process.env.SUPABASE_ANON_KEY;
+    const serviceClient = { from: vi.fn(() => makeClient(VALID_PUBLISHED)) };
+    const createSpy = vi.fn(() => serviceClient);
+    supabaseStub.__setCreateClient(createSpy);
+    const res = mockRenderRes();
+    await postsHandler({ method: "GET", headers: {}, query: { render: "html", slug: "x" } }, res);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(serviceClient.from).not.toHaveBeenCalled();
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(res.send.mock.calls[0][0]).not.toMatch(/SUPABASE|stack|service.?key/i);
+  });
+
+  it("SSR returns a controlled 503 when Supabase config is missing", async () => {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    delete process.env.SUPABASE_SERVICE_KEY;
+    const createSpy = vi.fn();
+    supabaseStub.__setCreateClient(createSpy);
+    const res = mockRenderRes();
+    await postsHandler({ method: "GET", headers: {}, query: { render: "html", slug: "x" } }, res);
+
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(createSpy).not.toHaveBeenCalled();
+    expect(res.send).toHaveBeenCalledWith("Service temporarily unavailable");
   });
 });

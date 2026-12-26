@@ -15,8 +15,17 @@ function defaultChain() {
 }
 
 let __overrideCreateClient = null;
+function classifyKey(key) {
+  if (!key) return "<missing>";
+  const anon = process.env.SUPABASE_ANON_KEY || "";
+  const service = process.env.SUPABASE_SERVICE_KEY || "";
+  if (anon && service && key === anon && key === service) return "<anon+service>";
+  if (anon && key === anon) return "<anon>";
+  if (service && key === service) return "<service>";
+  return "<other>";
+}
 function createClient(url, key, options) {
-  __calls.push({ url, key: key ? "<set>" : "<empty>", options });
+  __calls.push({ url, key: classifyKey(key), options });
   if (__overrideCreateClient) return __overrideCreateClient(url, key, options);
   if (__client) return __client;
   return { from: () => defaultChain() };

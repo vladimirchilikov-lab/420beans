@@ -142,6 +142,7 @@ function sendError(res, status, message) {
 }
 
 module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
     return sendError(res, 405, 'Методът не е разрешен.');
@@ -215,6 +216,7 @@ module.exports = async function handler(req, res) {
     const { data: products, error: productsError } = await supabase
       .from('products')
       .select('name, name_bg, description, description_bg, price, category')
+      .eq('active', true)
       .limit(100);
 
     let catalogBlock = '';

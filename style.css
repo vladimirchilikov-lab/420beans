@@ -206,7 +206,7 @@ nav.scrolled {
 }
 .hero-left {
   display: flex; flex-direction: column; justify-content: flex-end;
-  padding: 0 0 80px 48px; position: relative; z-index: 2;
+  padding: 0 0 80px 48px; position: relative; z-index: 4;
 }
 .hero-eyebrow {
   font-family: 'DM Mono', monospace;
@@ -277,7 +277,7 @@ nav.scrolled {
   display: flex; flex-direction: column; align-items: center; gap: 8px;
   font-family: 'DM Mono', monospace;
   font-size: 0.82rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted);
-  opacity: 0; animation: fadeIn 1s 1.5s forwards;
+  opacity: 0; animation: fadeIn 1s 1.5s forwards; z-index: 4;
 }
 .scroll-line {
   width: 1px; height: 40px; background: var(--ash);
@@ -286,6 +286,59 @@ nav.scrolled {
 @keyframes scrollPulse {
   0%,100% { transform: scaleY(1); opacity: 0.5; }
   50%      { transform: scaleY(0.4); opacity: 1; }
+}
+
+/* Hero background video (decorative, optional).
+   Full-bleed layer behind the whole hero. Stacking inside .hero:
+   cup panel (1) -> video (2) -> cream scrim (3) -> headline / scroll hint (4) -> "420" (5).
+   The cream gradient on the left keeps the dark headline legible while the footage
+   reads as a page background instead of a framed panel. Without footage nothing is
+   shown, so the original CSS coffee visual stays exactly as it was. */
+.hero-img-wrap {
+  background-color: #1A0E08;
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  z-index: 1;
+}
+.hero-visual { transition: opacity 0.9s ease; }
+.hero-video {
+  position: absolute; inset: 0; z-index: 2;
+  width: 100%; height: 100%;
+  object-fit: cover; display: block;
+  pointer-events: none; opacity: 0;
+  transition: opacity 1.2s ease;
+}
+.hero-scrim {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none;
+  opacity: 0; transition: opacity 1.2s ease;
+  background:
+    linear-gradient(to right,
+      var(--cream) 0%,
+      var(--cream) 26%,
+      rgba(245,240,232,0.95) 36%,
+      rgba(245,240,232,0.80) 45%,
+      rgba(245,240,232,0.46) 54%,
+      rgba(245,240,232,0.12) 63%,
+      rgba(245,240,232,0) 72%),
+    linear-gradient(to top, rgba(16,10,8,0.72) 0%, rgba(16,10,8,0.34) 14%, rgba(16,10,8,0.06) 34%, rgba(16,10,8,0) 48%);
+}
+.hero-img-wrap::after { z-index: 2; }
+/* Only media that actually works replaces the CSS cup. */
+.hero.is-video .hero-video { opacity: 1; }
+.hero.is-video .hero-scrim { opacity: 1; }
+.hero.is-poster .hero-visual { opacity: 0; }
+/* The scroll hint and the "420" sit over the footage, so they switch to light. */
+.hero.is-video .hero-scroll { color: rgba(255,255,255,0.88); }
+.hero.is-video .scroll-line { background: rgba(255,255,255,0.55); }
+.hero.is-video .hero-number { color: rgba(255,255,255,0.12); }
+@media (prefers-reduced-motion: reduce) {
+  .hero-video { display: none; }
+  .hero-visual { transition: none; }
+  .steam-line { animation: none; opacity: 0.3; }
+  .hero-eyebrow, .hero-title, .hero-desc, .hero-cta, .hero-img-wrap, .hero-scroll {
+    animation: none; opacity: 1;
+  }
 }
 
 /* ── MARQUEE ── */
