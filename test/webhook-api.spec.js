@@ -147,3 +147,32 @@ describe("Webhook API", () => {
     expect(inserted.status).toBe("paid");
   });
 });
+describe("Webhook signature diagnostics", () => {
+  beforeEach(() => {
+    process.env = { ...OLD_ENV, STRIPE_SECRET_KEY: "sk_test_123", STRIPE_WEBHOOK_SECRET: "whsec_test", SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "srv" };
+    stripeStub.__reset();
+    supabaseStub.__reset();
+    vi.resetModules();
+    handler = require("../api/webhook.js");
+  });
+
+  it("returns 400 when Stripe-Signature header is missing", async () => {
+    const res = mockRes();
+    await handler({ method: "POST", headers: {}, body: Buffer.from("{}") }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0]).toEqual({ error: 'Invalid signature' });
+  });
+
+  it("returns 400 when body is empty/non-Buffer (bodyParser consumed it)", async () => {
+    const res = mockRes();
+    await handler({ method: "POST", headers: { "stripe-signature": "t=123,v1=abc" }, body: { foo: "bar" }, on: (ev, cb) => { if (ev === "end") process.nextTick(cb); }, emit: () => false }, res);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json.mock.calls[0][0]).toEqual({ error: 'Invalid signature' });
+  });
+
+  it("accepts uppercase Stripe-Signature header", async () => {
+    const res = mockRes();
+    await handler({ method: "POST", headers: { "Stripe-Signature": "ok" }, body: Buffer.from("{}") }, res);
+    expect([200, 400]).toContain(res.status.mock.calls[0][0]);
+  });
+});

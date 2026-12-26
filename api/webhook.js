@@ -93,7 +93,17 @@ module.exports = async (req, res) => {
   );
 
   const rawBody = await getRawBody(req);
-  const sig = req.headers['stripe-signature'];
+  const sig = req.headers['stripe-signature'] || req.headers['Stripe-Signature'];
+
+  // Safe diagnostics (no secrets logged)
+  if (!sig) {
+    console.error('Webhook diagnostic: missing Stripe-Signature header');
+    return res.status(400).json({ error: 'Invalid signature' });
+  }
+  if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
+    console.error('Webhook diagnostic: empty or non-Buffer raw body (bodyParser may have consumed it)');
+    return res.status(400).json({ error: 'Invalid signature' });
+  }
 
   let event;
   try {
@@ -103,7 +113,9 @@ module.exports = async (req, res) => {
       process.env.STRIPE_WEBHOOK_SECRET
     );
   } catch (err) {
-    console.error('Webhook signature failed:', err.message);
+    const reason = (err && err.type) ? err.type : (err && err.message ? err.message : 'unknown');
+    // Log only the error type/message, never the secret or body
+    console.error('Webhook signature failed:', reason, '| bodyLen=' + rawBody.length, '| hasSig=' + (sig ? 'yes' : 'no'));
     return res.status(400).json({ error: 'Invalid signature' });
   }
 
