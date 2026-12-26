@@ -95,15 +95,17 @@ module.exports = async (req, res) => {
   const rawBody = await getRawBody(req);
   const sig = req.headers['stripe-signature'] || req.headers['Stripe-Signature'];
 
-  // Safe diagnostics (no secrets logged)
+  // Safe diagnostics (no secrets logged — only presence/length booleans)
   if (!sig) {
     console.error('Webhook diagnostic: missing Stripe-Signature header');
     return res.status(400).json({ error: 'Invalid signature' });
   }
   if (!Buffer.isBuffer(rawBody) || rawBody.length === 0) {
-    console.error('Webhook diagnostic: empty or non-Buffer raw body (bodyParser may have consumed it)');
+    console.error('Webhook diagnostic: empty or non-Buffer raw body (bodyParser may have consumed it) | bodyLen=' + (Buffer.isBuffer(rawBody) ? rawBody.length : 'N/A'));
     return res.status(400).json({ error: 'Invalid signature' });
   }
+  // Log secret presence/length (never the value) so owner can verify env is loaded
+  console.log('Webhook diagnostic: secretSet=' + Boolean(process.env.STRIPE_WEBHOOK_SECRET) + ' secretLen=' + (process.env.STRIPE_WEBHOOK_SECRET ? process.env.STRIPE_WEBHOOK_SECRET.length : 0) + ' bodyLen=' + rawBody.length);
 
   let event;
   try {

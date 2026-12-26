@@ -176,3 +176,23 @@ describe("Webhook signature diagnostics", () => {
     expect([200, 400]).toContain(res.status.mock.calls[0][0]);
   });
 });
+describe("Webhook secret diagnostic logging", () => {
+  beforeEach(() => {
+    process.env = { ...OLD_ENV, STRIPE_SECRET_KEY: "sk_test_123", STRIPE_WEBHOOK_SECRET: "whsec_test", SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "srv" };
+    stripeStub.__reset();
+    supabaseStub.__reset();
+    vi.resetModules();
+    handler = require("../api/webhook.js");
+  });
+
+  it("logs secretSet and secretLen without the value", async () => {
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const res = mockRes();
+    await handler({ method: "POST", headers: { "stripe-signature": "ok" }, body: Buffer.from("{}") }, res);
+    const calls = spy.mock.calls.map(c => c.join(' ')).join('\n');
+    expect(calls).toContain('secretSet=true');
+    expect(calls).toContain('secretLen=10');
+    expect(calls).not.toContain('whsec_test');
+    spy.mockRestore();
+  });
+});
