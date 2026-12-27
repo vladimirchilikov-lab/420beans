@@ -41,6 +41,8 @@ Supabase (production ref): `qgqgxlzrvltzmtpnldfx` (host `qgqgxlzrvltzmtpnldfx.su
 
 Не изпълнявайте Git операции, които променят хранилището (commit/push/deploy), освен ако това не е изрично поискано.
 
+Локалните тестове и проверки се изпълняват само върху `localhost`, без достъп до production услуги или външни мрежови заявки. Локалният трафик се различава от заявки към production API, Supabase или Vercel — не изпращайте такива заявки към production средата в тестовете или скриптовете. Достъпът до production базата данни и промените по нея са забранени чрез тези правила.
+
 ## СТАТУСИ
 
 Използвайте следните статуси във всяка документация: COMPLETED, VERIFIED, PARTIALLY VERIFIED, BLOCKED, NOT STARTED.
